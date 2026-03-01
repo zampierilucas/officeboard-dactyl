@@ -22,7 +22,7 @@ ZMK_BRANCH="main"
 
 # Use local ZMK directory for development (skips git clone)
 USE_LOCAL_ZMK="${USE_LOCAL_ZMK:-false}"
-LOCAL_ZMK_PATH="${LOCAL_ZMK_PATH:-/home/lzampier/Clone/zmk}"
+LOCAL_ZMK_PATH="${LOCAL_ZMK_PATH:-$(pwd)/zmk}"
 
 if [ "$USE_LOCAL_ZMK" = "true" ]; then
     echo -e "${YELLOW}Using local ZMK directory: ${LOCAL_ZMK_PATH}${NC}"
@@ -104,7 +104,7 @@ if [ "$USE_LOCAL_ZMK" = "true" ]; then
             bash -c "
                 set -e
                 west init -l app
-                west update
+                west update -j0
             "
         echo -e "${GREEN}✓ West initialized in local ZMK directory${NC}"
     else
@@ -122,7 +122,7 @@ elif [ ! -d "$ZMK_WORKSPACE/zmk/.git" ]; then
             git clone --depth 1 --branch $ZMK_BRANCH $ZMK_REPO zmk
             cd zmk
             west init -l app
-            west update
+            west update -j0
         "
     echo -e "${GREEN}✓ ZMK workspace initialized${NC}"
     echo ""
