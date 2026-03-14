@@ -9,7 +9,6 @@
 / {
     chosen {
         zmk,kscan = &kscan_composite;
-        zmk,battery-reporting = &battery_reporting;
         zmk,physical-layout = &dactyl_5x6_layout;
     };
 
@@ -17,23 +16,6 @@
         compatible = "zmk,kscan-composite";
         rows = <6>;
         columns = <12>;
-    };
-
-    battery_reporting: battery_reporting {
-        compatible = "zmk,battery-reporting";
-
-        central {
-            display-name = "Dongle";
-            hidden;
-        };
-
-        left {
-            display-name = "Left";
-        };
-
-        right {
-            display-name = "Right";
-        };
     };
 
     default_transform: keymap_transform_0 {

@@ -104,7 +104,7 @@ if [ "$USE_LOCAL_ZMK" = "true" ]; then
             bash -c "
                 set -e
                 west init -l app
-                west update -j0
+                west update --narrow -o=--depth=1
             "
         echo -e "${GREEN}✓ West initialized in local ZMK directory${NC}"
     else
@@ -122,7 +122,7 @@ elif [ ! -d "$ZMK_WORKSPACE/zmk/.git" ]; then
             git clone --depth 1 --branch $ZMK_BRANCH $ZMK_REPO zmk
             cd zmk
             west init -l app
-            west update -j0
+            west update --narrow -o=--depth=1
         "
     echo -e "${GREEN}✓ ZMK workspace initialized${NC}"
     echo ""
@@ -221,7 +221,8 @@ build_from_config() {
 build_shield_logging() {
     local SHIELD=$1
     local BOARD=$2
-    local OUTPUT_FILE="$BUILD_DIR/${SHIELD}-${BOARD}-zmk-logging.uf2"
+    local BOARD_SAFE="${BOARD//\//-}"
+    local OUTPUT_FILE="$BUILD_DIR/${SHIELD}-logging.uf2"
     local PRISTINE_FLAG=""
 
     if [ "$PRISTINE" = "true" ]; then
@@ -258,7 +259,7 @@ build_shield_logging() {
                 -DSHIELD=$SHIELD 2>&1
 
             # Copy output to host
-            cp build-${SHIELD}-logging/zephyr/zmk.uf2 /project/build/${SHIELD}-${BOARD}-zmk-logging.uf2
+            cp build-${SHIELD}-logging/zephyr/zmk.uf2 /project/build/${SHIELD}-logging.uf2
         "
 
     if [ -f "$OUTPUT_FILE" ]; then
@@ -288,7 +289,7 @@ if [ "$PARALLEL" = "true" ]; then
 
     # Build logging-enabled dongle if enabled
     if [ "$BUILD_DONGLE_LOGGING" = "true" ]; then
-        build_shield_logging "dactyl_manuform_5x6_dongle" "nice_nano" &
+        build_shield_logging "dactyl_manuform_5x6_dongle" "nice_nano//zmk" &
         PIDS+=($!)
         BUILD_NAMES+=("dactyl_manuform_5x6_dongle-logging")
     fi
@@ -316,7 +317,7 @@ else
 
     # Build logging-enabled dongle if enabled
     if [ "$BUILD_DONGLE_LOGGING" = "true" ]; then
-        build_shield_logging "dactyl_manuform_5x6_dongle" "nice_nano_v2"
+        build_shield_logging "dactyl_manuform_5x6_dongle" "nice_nano//zmk"
         echo ""
     fi
 fi
@@ -349,7 +350,7 @@ done
 echo ""
 if [ "$BUILD_DONGLE_LOGGING" = "true" ]; then
     echo -e "${BLUE}Debug version (with USB logging):${NC}"
-    echo "  - Dongle:      $BUILD_DIR/dactyl_manuform_5x6_dongle-nice_nano-zmk-logging.uf2"
+    echo "  - Dongle:      $BUILD_DIR/dactyl_manuform_5x6_dongle-logging.uf2"
     echo ""
 fi
 echo -e "${YELLOW}Tips:${NC}"
