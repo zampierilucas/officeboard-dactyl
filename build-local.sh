@@ -31,18 +31,18 @@ if [ "$USE_LOCAL_ZMK" = "true" ]; then
         exit 1
     fi
 else
-    # HID battery reporting fork (disabled by default - not Zephyr 4.1 compatible)
+    # HID battery reporting fork (disabled by default)
     if [ "${USE_HID_BATTERY:-false}" = "true" ]; then
-        echo -e "${YELLOW}WARNING: HID battery forks are NOT compatible with Zephyr 4.1${NC}"
         # Choose between Genteure's fork (default) and personal fork
         if [ "${USE_PERSONAL_FORK:-false}" = "true" ]; then
             ZMK_REPO="https://github.com/zampierilucas/zmk.git"
-            ZMK_BRANCH="feat/individual-hid-battery-reporting"
+            ZMK_BRANCH="feat/individual-hid-battery-reporting-v2"
             echo -e "${YELLOW}Using personal fork for individual HID battery reporting${NC}"
         else
             ZMK_REPO="https://github.com/Genteure/zmk.git"
             ZMK_BRANCH="feat/battery-reporting"
             echo -e "${YELLOW}Using PR #2938 branch for USB HID battery reporting${NC}"
+            echo -e "${YELLOW}Note: this branch predates Zephyr 4.1${NC}"
         fi
     else
         echo -e "${GREEN}Using official ZMK main (Zephyr 4.1)${NC}"
@@ -360,9 +360,13 @@ echo "  - Enable dongle logging build: BUILD_DONGLE_LOGGING=true ./build-local.s
 echo "  - Use local ZMK: USE_LOCAL_ZMK=true ./build-local.sh"
 echo "  - Set local ZMK path: LOCAL_ZMK_PATH=/path/to/zmk USE_LOCAL_ZMK=true ./build-local.sh"
 echo ""
-echo -e "${YELLOW}Fork options (NOT Zephyr 4.1 compatible):${NC}"
-echo "  - Enable HID battery fork: USE_HID_BATTERY=true ./build-local.sh"
-echo "  - Use personal fork: USE_HID_BATTERY=true USE_PERSONAL_FORK=true ./build-local.sh"
+echo -e "${YELLOW}Fork options:${NC}"
+echo "  - Personal fork (Zephyr 4.1, per-half HID batteries):"
+echo "      USE_HID_BATTERY=true USE_PERSONAL_FORK=true ./build-local.sh"
+echo "  - Upstream PR #2938 branch (predates Zephyr 4.1):"
+echo "      USE_HID_BATTERY=true ./build-local.sh"
+echo "  - Local in-progress work tree:"
+echo "      USE_LOCAL_ZMK=true LOCAL_ZMK_PATH=$LOCAL_ZMK_PATH ./build-local.sh"
 echo ""
 echo -e "${YELLOW}Maintenance:${NC}"
 echo "  - To clean workspace: rm -rf .zmk-workspace"
