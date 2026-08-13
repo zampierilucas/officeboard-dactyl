@@ -1,14 +1,58 @@
 diff --git a/Kconfig b/Kconfig
-index 945e626..f153952 100644
+index 945e626..79dd5c9 100644
 --- a/Kconfig
 +++ b/Kconfig
-@@ -18,4 +18,11 @@ config PROSPECTOR_FIXED_BRIGHTNESS
+@@ -18,4 +18,55 @@ config PROSPECTOR_FIXED_BRIGHTNESS
      int "Fixed display brightness"
      default 50
      range 1 100
 -    depends on !PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR
 \ No newline at end of file
 +    depends on !PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR
++config PROSPECTOR_IDLE_DIM
++    bool "Dim the display when the keyboard goes idle"
++    default y
++    help
++      Drops the backlight to PROSPECTOR_IDLE_BRIGHTNESS when ZMK reports the
++      idle activity state, and restores the previous level on the next key
++      press. The delay is ZMK_IDLE_TIMEOUT (30000 ms by default).
++
++      This works on a dongle: the split central re-raises every peripheral key
++      event locally, so presses on the halves count as activity even though the
++      dongle itself has no keys.
++
++config PROSPECTOR_IDLE_BRIGHTNESS
++    int "Display brightness while idle"
++    default 0
++    range 0 100
++    depends on PROSPECTOR_IDLE_DIM
++    help
++      0 switches the backlight fully off, which also stops the nRF PWM
++      peripheral until the display wakes. Use a small non-zero value such as 5
++      to leave the panel dim but readable.
++
++config PROSPECTOR_BRIGHTNESS_FADE
++    bool "Fade the backlight instead of stepping to the new level"
++    default y
++    help
++      Ramps the backlight on a small dedicated thread with a cubic ease-in-out
++      curve. Costs roughly 700 bytes of RAM. Turn off for instantaneous changes.
++
++config PROSPECTOR_BRIGHTNESS_FADE_MAX_MS
++    int "Longest backlight fade, in milliseconds"
++    default 900
++    range 50 5000
++    depends on PROSPECTOR_BRIGHTNESS_FADE
++
++config PROSPECTOR_BRIGHTNESS_FADE_STACK_SIZE
++    int "Backlight fade thread stack size"
++    default 512
++    depends on PROSPECTOR_BRIGHTNESS_FADE
++    help
++      512 covers the driver chain down to nrfx_pwm_simple_playback plus a
++      worst-case Cortex-M exception frame; the loop is integer-only and silent.
++      Raise to 768 with CONFIG_LOG_MODE_IMMEDIATE.
++
 +config PROSPECTOR_TOUCH_DEBUG
 +    bool "Log raw touch input events"
 +    default n
@@ -67,29 +111,314 @@ index 0000000..07be9cb
 +uint8_t prospector_display_get_brightness(void);
 +int prospector_display_set_brightness(uint8_t percent);
 diff --git a/boards/shields/prospector_adapter/src/brightness.c b/boards/shields/prospector_adapter/src/brightness.c
-index 1041d1e..3ac6986 100644
+index 1041d1e..d2e439d 100644
 --- a/boards/shields/prospector_adapter/src/brightness.c
 +++ b/boards/shields/prospector_adapter/src/brightness.c
-@@ -11,6 +11,19 @@ LOG_MODULE_REGISTER(als, 4);
+@@ -3,14 +3,293 @@
+ #include <zephyr/drivers/sensor.h>
+ #include <zephyr/drivers/pwm.h>
+ #include <zephyr/drivers/led.h>
++#include <zephyr/sys/atomic.h>
+ #include <zephyr/sys/printk.h>
++#include <zephyr/sys/util.h>
+ 
+ #include <zephyr/logging/log.h>
+ LOG_MODULE_REGISTER(als, 4);
+ 
++#if IS_ENABLED(CONFIG_PROSPECTOR_IDLE_DIM)
++#include <zmk/activity.h>
++#include <zmk/event_manager.h>
++#include <zmk/events/activity_state_changed.h>
++#endif
++
  static const struct device *pwm_leds_dev = DEVICE_DT_GET_ONE(pwm_leds);
  #define DISP_BL DT_NODE_CHILD_IDX(DT_NODELABEL(disp_bl))
  
-+/* Runtime brightness control for the settings screen. The PWM device is private
-+   to this file, so the setter lives here. With the ambient light sensor enabled
-+   the sensor loop will override whatever is set here on its next sample. */
-+int prospector_set_brightness(uint8_t percent) {
-+    if (percent > 100) {
-+        percent = 100;
-+    }
-+    if (percent < 1) {
-+        percent = 1;
-+    }
-+    return led_set_brightness(pwm_leds_dev, DISP_BL, percent);
++/*
++ * Runtime backlight control. The PWM device is private to this file, so every
++ * brightness change goes through here.
++ *
++ * Two levels of state. bl_active_level is what the panel should show while the
++ * keyboard is in use - the boot value, or whatever the settings slider last
++ * asked for. bl_dimmed says we are parked at the idle level instead; the active
++ * level is remembered, not lost, so waking restores it.
++ *
++ * Changes ramp rather than step. prospector_set_brightness() only publishes a
++ * target and pokes the fade thread, so it is safe to call from contexts that
++ * must not block - the slider emits LV_EVENT_VALUE_CHANGED on every pixel of a
++ * drag, on the display thread. A request arriving mid-ramp supersedes it: the
++ * generation counter makes the running fade abandon itself and restart from
++ * wherever it had reached, so a dragged slider tracks the finger instead of
++ * replaying a queue of stale fades.
++ *
++ * prospector_set_brightness_now() writes the PWM immediately, for boot - there
++ * is nothing to fade from, and ramping up from black just looks like a slow
++ * start.
++ */
++
++/* 0 is a real value here, not a floor: the idle level may legitimately be
++   fully off. The settings slider keeps its own 1..100 range. */
++#define BL_MIN_PERCENT 0
++#define BL_MAX_PERCENT 100
++
++#ifdef CONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR
++#define BL_BOOT_BRIGHTNESS 100
++#else
++#define BL_BOOT_BRIGHTNESS CONFIG_PROSPECTOR_FIXED_BRIGHTNESS
++#endif
++
++/* Guards the level pair, so a fade step that has just been superseded cannot
++   land on top of the immediate write that superseded it. */
++K_MUTEX_DEFINE(prospector_bl_lock);
++
++static uint8_t bl_level = BL_BOOT_BRIGHTNESS;
++static uint8_t bl_active_level = BL_BOOT_BRIGHTNESS;
++static bool bl_dimmed;
++
++static uint8_t bl_clamp(uint8_t percent) {
++    return (uint8_t)CLAMP(percent, BL_MIN_PERCENT, BL_MAX_PERCENT);
 +}
++
++static int bl_apply(uint8_t percent) {
++    int rc = led_set_brightness(pwm_leds_dev, DISP_BL, percent);
++
++    if (rc == 0) {
++        bl_level = percent;
++    }
++
++    return rc;
++}
++
++#if IS_ENABLED(CONFIG_PROSPECTOR_BRIGHTNESS_FADE)
++
++#define FADE_TICK_MS 10
++#define FADE_MS_PER_PERCENT 9
++#define FADE_MAX_MS CONFIG_PROSPECTOR_BRIGHTNESS_FADE_MAX_MS
++#define FADE_MIN_MS MIN(120, FADE_MAX_MS)
++#define FADE_MAX_STEPS 96
++
++/* Fixed point rather than float: the same cubic ease-in-out evaluated at
++   1/1024 in uint32_t. The widest intermediate is f^3 = 2^30, so nothing
++   overflows, no soft-float library is pulled in, and no FPU state is saved.
++   Worst-case deviation from the float curve is under 0.1%, an order of
++   magnitude below the 1% the brightness itself is quantised to. */
++#define EASE_SCALE 1024u
++#define EASE_SHIFT 10
++
++static K_SEM_DEFINE(bl_fade_sem, 0, 1);
++static atomic_t bl_fade_target = ATOMIC_INIT(BL_BOOT_BRIGHTNESS);
++static atomic_t bl_generation = ATOMIC_INIT(0);
++
++static uint32_t bl_ease(uint32_t t) {
++    if (t < EASE_SCALE / 2) {
++        return (4u * t * t * t) >> (2 * EASE_SHIFT);
++    }
++
++    uint32_t f = 2u * (EASE_SCALE - t);
++
++    return EASE_SCALE - ((f * f * f) >> (2 * EASE_SHIFT + 1));
++}
++
++static void bl_run_fade(uint8_t target, atomic_val_t generation) {
++    uint8_t from;
++
++    k_mutex_lock(&prospector_bl_lock, K_FOREVER);
++    from = bl_level;
++    k_mutex_unlock(&prospector_bl_lock);
++
++    if (from == target) {
++        return;
++    }
++
++    bool up = target > from;
++    uint32_t span = up ? (uint32_t)(target - from) : (uint32_t)(from - target);
++    uint32_t duration =
++        CLAMP(span * FADE_MS_PER_PERCENT, (uint32_t)FADE_MIN_MS, (uint32_t)FADE_MAX_MS);
++    uint32_t steps = CLAMP(duration / FADE_TICK_MS, 2u, (uint32_t)FADE_MAX_STEPS);
++    uint8_t last = from;
++
++    for (uint32_t i = 1; i <= steps; i++) {
++        k_msleep(FADE_TICK_MS);
++
++        if (atomic_get(&bl_generation) != generation) {
++            return;
++        }
++
++        /* The last step has t == EASE_SCALE exactly, so it lands on the target
++           without needing a corrective write. */
++        uint32_t eased = bl_ease((i << EASE_SHIFT) / steps);
++        uint32_t moved = (span * eased + EASE_SCALE / 2) >> EASE_SHIFT;
++        uint8_t level = up ? (uint8_t)(from + moved) : (uint8_t)(from - moved);
++
++        if (level == last) {
++            continue;
++        }
++
++        k_mutex_lock(&prospector_bl_lock, K_FOREVER);
++        if (atomic_get(&bl_generation) != generation) {
++            k_mutex_unlock(&prospector_bl_lock);
++            return;
++        }
++        int rc = bl_apply(level);
++        k_mutex_unlock(&prospector_bl_lock);
++
++        if (rc != 0) {
++            /* Logged once then abandoned: a failing PWM write will keep
++               failing, and this loop must not turn that into a flood. */
++            LOG_ERR("backlight write failed (%d), fade abandoned at %d%%", rc, level);
++            return;
++        }
++
++        last = level;
++    }
++}
++
++static void bl_fade_thread(void *p1, void *p2, void *p3) {
++    ARG_UNUSED(p1);
++    ARG_UNUSED(p2);
++    ARG_UNUSED(p3);
++
++    while (true) {
++        k_sem_take(&bl_fade_sem, K_FOREVER);
++
++        /* A request landing mid-fade leaves the semaphore signalled, so the
++           abandoned fade restarts at once against the new target. */
++        do {
++            atomic_val_t generation = atomic_get(&bl_generation);
++
++            bl_run_fade((uint8_t)atomic_get(&bl_fade_target), generation);
++        } while (k_sem_take(&bl_fade_sem, K_NO_WAIT) == 0);
++    }
++}
++
++/* Priority 6 sits one step below ZMK's display and BLE threads, both at 5, so a
++   fade can never delay a screen refresh or a HID report. */
++K_THREAD_DEFINE(bl_fade_tid, CONFIG_PROSPECTOR_BRIGHTNESS_FADE_STACK_SIZE, bl_fade_thread, NULL,
++                NULL, NULL, 6, 0, 0);
++
++static int bl_fade_to(uint8_t percent) {
++    atomic_set(&bl_fade_target, percent);
++    atomic_inc(&bl_generation);
++    k_sem_give(&bl_fade_sem);
++
++    /* The PWM write happens on the fade thread, so there is no driver result to
++       return here. Queueing cannot fail. */
++    return 0;
++}
++
++int prospector_set_brightness_now(uint8_t percent) {
++    percent = bl_clamp(percent);
++
++    atomic_set(&bl_fade_target, percent);
++    atomic_inc(&bl_generation);
++
++    k_mutex_lock(&prospector_bl_lock, K_FOREVER);
++    int rc = bl_apply(percent);
++    k_mutex_unlock(&prospector_bl_lock);
++
++    return rc;
++}
++
++#else /* !CONFIG_PROSPECTOR_BRIGHTNESS_FADE */
++
++static int bl_fade_to(uint8_t percent) {
++    k_mutex_lock(&prospector_bl_lock, K_FOREVER);
++    int rc = bl_apply(percent);
++    k_mutex_unlock(&prospector_bl_lock);
++
++    return rc;
++}
++
++int prospector_set_brightness_now(uint8_t percent) { return bl_fade_to(bl_clamp(percent)); }
++
++#endif /* CONFIG_PROSPECTOR_BRIGHTNESS_FADE */
++
++/*
++ * The level to use while the keyboard is in use. Also cancels an idle dim:
++ * moving the slider is proof someone is there, and touch does not feed ZMK's
++ * activity tracking unless CONFIG_ZMK_POINTING is on.
++ */
++int prospector_set_brightness(uint8_t percent) {
++    percent = bl_clamp(percent);
++
++    k_mutex_lock(&prospector_bl_lock, K_FOREVER);
++    bl_active_level = percent;
++    bl_dimmed = false;
++    k_mutex_unlock(&prospector_bl_lock);
++
++    return bl_fade_to(percent);
++}
++
++#if IS_ENABLED(CONFIG_PROSPECTOR_IDLE_DIM)
++
++/*
++ * ZMK raises zmk_activity_state_changed once CONFIG_ZMK_IDLE_TIMEOUT ms pass
++ * with no key events. This works on a dongle even though it has no keys of its
++ * own: split/central.c re-raises each peripheral key event locally, so presses
++ * on the halves keep the display awake.
++ *
++ * SLEEP is folded in with IDLE. On a USB-powered dongle it never fires -
++ * activity.c gates deep sleep on !is_usb_power_present() - but treating it as
++ * at least as idle as IDLE is right if it ever does.
++ */
++static int prospector_idle_bl_listener(const zmk_event_t *eh) {
++    const struct zmk_activity_state_changed *ev = as_zmk_activity_state_changed(eh);
++
++    if (ev == NULL) {
++        return ZMK_EV_EVENT_BUBBLE;
++    }
++
++    uint8_t target;
++    bool change = false;
++
++    k_mutex_lock(&prospector_bl_lock, K_FOREVER);
++
++    switch (ev->state) {
++    case ZMK_ACTIVITY_ACTIVE:
++        if (bl_dimmed) {
++            bl_dimmed = false;
++            target = bl_active_level;
++            change = true;
++        }
++        break;
++    case ZMK_ACTIVITY_IDLE:
++    case ZMK_ACTIVITY_SLEEP:
++        if (!bl_dimmed) {
++            bl_dimmed = true;
++            target = CONFIG_PROSPECTOR_IDLE_BRIGHTNESS;
++            change = true;
++        }
++        break;
++    }
++
++    k_mutex_unlock(&prospector_bl_lock);
++
++    if (change) {
++        bl_fade_to(bl_clamp(target));
++    }
++
++    return ZMK_EV_EVENT_BUBBLE;
++}
++
++ZMK_LISTENER(prospector_idle_bl, prospector_idle_bl_listener);
++ZMK_SUBSCRIPTION(prospector_idle_bl, zmk_activity_state_changed);
++
++#endif /* CONFIG_PROSPECTOR_IDLE_DIM */
 +
  #ifdef CONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR
  
  static uint8_t current_brightness = 100;
+@@ -148,7 +427,9 @@ K_THREAD_DEFINE(als_tid, 1024, als_thread, NULL, NULL, NULL, K_LOWEST_APPLICATIO
+ #else
+ 
+ static int init_fixed_brightness(void) {
+-    led_set_brightness(pwm_leds_dev, DISP_BL, CONFIG_PROSPECTOR_FIXED_BRIGHTNESS);
++    /* Not faded: at boot there is nothing to fade from, and ramping up from
++       black would just look like the display is slow to come up. */
++    prospector_set_brightness_now(CONFIG_PROSPECTOR_FIXED_BRIGHTNESS);
+ 
+     return 0;
+ }
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
 index 7864c59..9edc8a1 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
