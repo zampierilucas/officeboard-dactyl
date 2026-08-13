@@ -2,6 +2,7 @@ zmk/
 build/
 .zmk/
 .zmk-workspace/
+.zmk-modules/
 .vscode/
 mount/
 
