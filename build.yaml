@@ -38,7 +38,7 @@ include:
   # The beekeeb build has no ambient light sensor, so brightness is fixed.
   - board: xiao_ble//zmk
     shield: dactyl_manuform_5x6_dongle prospector_adapter
-    cmake-args: -DCONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR=n -DCONFIG_PROSPECTOR_FIXED_BRIGHTNESS=80 -DCONFIG_ZMK_WIDGET_OUTPUT_STATUS=y -DCONFIG_ZMK_WIDGET_WPM_STATUS=y
+    cmake-args: -DCONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR=n -DCONFIG_PROSPECTOR_FIXED_BRIGHTNESS=80 -DCONFIG_ZMK_WIDGET_OUTPUT_STATUS=y -DCONFIG_LV_DEF_REFR_PERIOD=16 -DCONFIG_ZMK_DISPLAY_TICK_PERIOD_MS=8 -DCONFIG_ZMK_WIDGET_WPM_STATUS=y
     artifact-name: dactyl_manuform_5x6_dongle_prospector
 
   # ============================================================================

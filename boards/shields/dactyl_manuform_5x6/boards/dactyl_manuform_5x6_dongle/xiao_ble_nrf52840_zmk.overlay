@@ -78,7 +78,11 @@ disp_spi: &spi3 {
 
        st7789: st7789v@0 {
            compatible = "sitronix,st7789v";
-           mipi-max-frequency = <30000000>;
+           // spi3 is SPIM3, whose max-frequency is 32 MHz on the nRF52840, so
+           // this is the ceiling. A full 240x280x16bpp frame is ~1.08 Mbit,
+           // which is ~34ms of SPI time even here - full-screen redraws are
+           // bandwidth-bound no matter what the LVGL refresh period says.
+           mipi-max-frequency = <32000000>;
            mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
            reg = <0>;
            width = <240>;
