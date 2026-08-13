@@ -1,0 +1,114 @@
+diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
+index 7864c59..681f8ba 100644
+--- a/boards/shields/prospector_adapter/src/custom_status_screen.c
++++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
+@@ -7,6 +7,10 @@
+ #include "widgets/battery_bar.h"
+ #include "widgets/modifier_indicator.h"
+ 
++#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
++#include <zmk/display/widgets/output_status.h>
++#endif
++
+ #include <fonts.h>
+ 
+ #include <zmk/keymap.h>
+@@ -17,6 +21,9 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
+ static struct zmk_widget_layer_roller layer_roller_widget;
+ static struct zmk_widget_battery_bar battery_bar_widget;
+ static struct zmk_widget_modifier_indicator modifier_indicator_widget;
++#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
++static struct zmk_widget_output_status output_status_widget;
++#endif
+ 
+ lv_obj_t *zmk_display_status_screen() {
+     lv_obj_t *screen;
+@@ -24,6 +31,13 @@ lv_obj_t *zmk_display_status_screen() {
+     lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
+     lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
+ 
++    // Endpoint/profile status goes in the strip above the layer roller, which
++    // starts at y=50 (LEFT_MID, 140 tall, -20 offset), so the top is free.
++#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
++    zmk_widget_output_status_init(&output_status_widget, screen);
++    lv_obj_align(zmk_widget_output_status_obj(&output_status_widget), LV_ALIGN_TOP_RIGHT, -8, 8);
++#endif
++
+     zmk_widget_modifier_indicator_init(&modifier_indicator_widget, screen);
+     lv_obj_align(zmk_widget_modifier_indicator_obj(&modifier_indicator_widget), LV_ALIGN_BOTTOM_RIGHT, -8, -56);
+ 
+diff --git a/boards/shields/prospector_adapter/src/widgets/battery_bar.c b/boards/shields/prospector_adapter/src/widgets/battery_bar.c
+index a43f213..50238bf 100644
+--- a/boards/shields/prospector_adapter/src/widgets/battery_bar.c
++++ b/boards/shields/prospector_adapter/src/widgets/battery_bar.c
+@@ -21,6 +21,20 @@ struct connection_update_state {
+     bool connected;
+ };
+ 
++// The columns are ordered by pairing slot, not by physical side, so label them
++// for the common two-peripheral split. Returns NULL when there is no sensible
++// side name and the caller should fall back to an unlabelled value.
++// FoundryGridnik is built with --r 0x20-0x60, so 'L', 'R' and '%' all exist.
++static const char *battery_bar_side_label(uint8_t index) {
++    static const char *const sides[] = {"L", "R"};
++
++    if (ZMK_SPLIT_BLE_PERIPHERAL_COUNT != 2 || index >= ARRAY_SIZE(sides)) {
++        return NULL;
++    }
++
++    return sides[index];
++}
++
+ static void set_battery_bar_value(lv_obj_t *widget_obj, struct battery_update_state state, bool is_initialized) {
+     if (!is_initialized || state.source >= ZMK_SPLIT_BLE_PERIPHERAL_COUNT) {
+         return;
+@@ -38,7 +52,13 @@ static void set_battery_bar_value(lv_obj_t *widget_obj, struct battery_update_st
+     }
+ 
+     lv_bar_set_value(bar, state.level, LV_ANIM_ON);
+-    lv_label_set_text_fmt(num, "%d", state.level);
++
++    const char *side = battery_bar_side_label(state.source);
++    if (side) {
++        lv_label_set_text_fmt(num, "%s %d%%", side, state.level);
++    } else {
++        lv_label_set_text_fmt(num, "%d%%", state.level);
++    }
+ 
+     if (state.level < 20) {
+         lv_obj_set_style_bg_color(bar, lv_color_hex(0xD3900F), LV_PART_INDICATOR);
+@@ -157,6 +177,7 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
+     lv_obj_set_style_pad_hor(widget->obj, 16, LV_PART_MAIN);
+ 
+     for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
++        const char *side = battery_bar_side_label(i);
+         lv_obj_t *info_container = lv_obj_create(widget->obj);
+         lv_obj_center(info_container);
+         lv_obj_set_height(info_container, lv_pct(100));
+@@ -184,7 +205,11 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
+         lv_obj_set_style_text_color(num, lv_color_white(), 0);
+         lv_obj_set_style_opa(num, 255, 0);
+         lv_obj_align(num, LV_ALIGN_CENTER, 0, 0);
+-        lv_label_set_text(num, "N/A");
++        if (side) {
++            lv_label_set_text_fmt(num, "%s N/A", side);
++        } else {
++            lv_label_set_text(num, "N/A");
++        }
+ 
+         lv_obj_set_style_opa(num, 0, 0);
+ 
+@@ -198,7 +223,12 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
+         lv_obj_t *nc_num = lv_label_create(info_container);
+         lv_obj_set_style_text_color(nc_num, lv_color_hex(0xe63030), 0);
+         lv_obj_align(nc_num, LV_ALIGN_CENTER, 0, 0);
+-        lv_label_set_text(nc_num, LV_SYMBOL_CLOSE);
++        // Prefix the disconnected marker too, so a dropped half is identifiable
++        if (side) {
++            lv_label_set_text_fmt(nc_num, "%s " LV_SYMBOL_CLOSE, side);
++        } else {
++            lv_label_set_text(nc_num, LV_SYMBOL_CLOSE);
++        }
+         lv_obj_set_style_opa(nc_num, 255, 0);
+     }
+ 
