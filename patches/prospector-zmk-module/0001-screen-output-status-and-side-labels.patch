@@ -1,8 +1,8 @@
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..681f8ba 100644
+index 7864c59..3013e19 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
-@@ -7,6 +7,10 @@
+@@ -7,6 +7,14 @@
  #include "widgets/battery_bar.h"
  #include "widgets/modifier_indicator.h"
  
@@ -10,33 +10,129 @@ index 7864c59..681f8ba 100644
 +#include <zmk/display/widgets/output_status.h>
 +#endif
 +
++#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
++#include <zmk/display/widgets/wpm_status.h>
++#endif
++
  #include <fonts.h>
  
  #include <zmk/keymap.h>
-@@ -17,6 +21,9 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
+@@ -14,9 +22,59 @@
+ #include <zephyr/logging/log.h>
+ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
+ 
++/*
++ * Positions below are for the *rotated* canvas. The panel is 240x280 in the
++ * devicetree, but display_rotate_init.c rotates it 270 degrees, so this lays
++ * out onto a 280 wide x 240 tall landscape screen.
++ *
++ *   0                                                  280
++ *   +-------------------------------------------------+ 0
++ *   | DACTYL 5X6                             [USB]    |  title bar
++ *   +-------------------------------------------------+ 28
++ *   |  Base                             62            |
++ *   |  (layer roller)                   WPM           |
++ *   |                                                 |
++ *   +-------------------------------------------------+ ~184
++ *   |                            (modifiers)          |
++ *   +-------------------------------------------------+ 192
++ *   |  L 87%                R 92%                     |  battery strip
++ *   +-------------------------------------------------+ 240
++ */
++
  static struct zmk_widget_layer_roller layer_roller_widget;
  static struct zmk_widget_battery_bar battery_bar_widget;
  static struct zmk_widget_modifier_indicator modifier_indicator_widget;
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
 +static struct zmk_widget_output_status output_status_widget;
 +#endif
++#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
++static struct zmk_widget_wpm_status wpm_status_widget;
++#endif
++
++// ZMK implies LV_CONF_MINIMAL, so no LVGL theme is active and objects keep the
++// base style, whose text colour is black - invisible against this screen. Every
++// label has to set its own colour.
++static void style_text(lv_obj_t *obj, const lv_font_t *font, uint32_t color) {
++    lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
++    if (font != NULL) {
++        lv_obj_set_style_text_font(obj, font, 0);
++    }
++}
++
++// FoundryGridnikMedium_20 is generated with --r 0x20-0x60 and so has no
++// lowercase glyphs. Upper-case the text rather than render missing ones.
++static void set_text_upper(lv_obj_t *label, const char *src) {
++    char buf[24];
++    size_t i = 0;
++
++    for (; src[i] != '\0' && i < sizeof(buf) - 1; i++) {
++        char c = src[i];
++        buf[i] = (c >= 'a' && c <= 'z') ? (char)(c - ('a' - 'A')) : c;
++    }
++    buf[i] = '\0';
++
++    lv_label_set_text(label, buf);
++}
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,6 +31,13 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +82,47 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
-+    // Endpoint/profile status goes in the strip above the layer roller, which
-+    // starts at y=50 (LEFT_MID, 140 tall, -20 offset), so the top is free.
++    /* -- title bar ------------------------------------------------------- */
++    lv_obj_t *keyboard_name = lv_label_create(screen);
++    style_text(keyboard_name, &FoundryGridnikMedium_20, 0x808080);
++    set_text_upper(keyboard_name, CONFIG_ZMK_KEYBOARD_NAME);
++    lv_obj_align(keyboard_name, LV_ALIGN_TOP_LEFT, 10, 6);
++
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
++    // Keeps LV_FONT_DEFAULT: the endpoint icons are LV_SYMBOL_* glyphs, which
++    // live in Montserrat, not in this module's custom fonts.
 +    zmk_widget_output_status_init(&output_status_widget, screen);
-+    lv_obj_align(zmk_widget_output_status_obj(&output_status_widget), LV_ALIGN_TOP_RIGHT, -8, 8);
++    lv_obj_t *output_status_obj = zmk_widget_output_status_obj(&output_status_widget);
++    style_text(output_status_obj, NULL, 0xFFFFFF);
++    lv_obj_align(output_status_obj, LV_ALIGN_TOP_RIGHT, -10, 6);
 +#endif
 +
++    /* -- main row: layer on the left, typing speed on the right ---------- */
++    zmk_widget_layer_roller_init(&layer_roller_widget, screen);
++    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 150, 130);
++    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 4, -14);
++
++#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
++    zmk_widget_wpm_status_init(&wpm_status_widget, screen);
++    lv_obj_t *wpm_obj = zmk_widget_wpm_status_obj(&wpm_status_widget);
++    style_text(wpm_obj, &FRAC_Regular_48, 0xFFFFFF);
++    lv_obj_align(wpm_obj, LV_ALIGN_TOP_RIGHT, -32, 60);
++
++    lv_obj_t *wpm_caption = lv_label_create(screen);
++    style_text(wpm_caption, &FoundryGridnikMedium_20, 0x808080);
++    lv_label_set_text(wpm_caption, "WPM");
++    lv_obj_align(wpm_caption, LV_ALIGN_TOP_RIGHT, -32, 114);
++#endif
++
++    /* -- modifiers, just above the battery strip ------------------------- */
      zmk_widget_modifier_indicator_init(&modifier_indicator_widget, screen);
-     lv_obj_align(zmk_widget_modifier_indicator_obj(&modifier_indicator_widget), LV_ALIGN_BOTTOM_RIGHT, -8, -56);
+-    lv_obj_align(zmk_widget_modifier_indicator_obj(&modifier_indicator_widget), LV_ALIGN_BOTTOM_RIGHT, -8, -56);
++    lv_obj_align(zmk_widget_modifier_indicator_obj(&modifier_indicator_widget),
++                 LV_ALIGN_BOTTOM_RIGHT, -8, -56);
  
++    /* -- battery strip along the bottom edge ----------------------------- */
+     zmk_widget_battery_bar_init(&battery_bar_widget, screen);
+-    // lv_obj_set_width(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100));
+     lv_obj_set_size(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100), 48);
+     lv_obj_align(zmk_widget_battery_bar_obj(&battery_bar_widget), LV_ALIGN_BOTTOM_MID, 0, 0);
+ 
+-    zmk_widget_layer_roller_init(&layer_roller_widget, screen);
+-    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 224, 140);
+-    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 0, -20);
+-
+-
+     return screen;
+ }
+-
 diff --git a/boards/shields/prospector_adapter/src/widgets/battery_bar.c b/boards/shields/prospector_adapter/src/widgets/battery_bar.c
 index a43f213..50238bf 100644
 --- a/boards/shields/prospector_adapter/src/widgets/battery_bar.c
