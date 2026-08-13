@@ -140,17 +140,20 @@ disp_spi: &spi3 {
 
 / {
    /*
-    * Feeds touch events to LVGL. The panel reports in its native 240x280
-    * portrait frame while display_rotate_init.c turns the canvas 270 degrees,
-    * so the axes need remapping. swap-xy plus invert-y is the expected pairing
-    * for a 270 rotation, but there are only four combinations - if touches land
-    * mirrored or on the wrong axis, adjust these three flags.
+    * Feeds touch events to LVGL.
+    *
+    * Deliberately no swap-xy/invert-x/invert-y here. lvgl_pointer_input.c
+    * already rotates the touch point to match the display orientation, and for
+    * DISPLAY_ORIENTATION_ROTATED_270 it does exactly
+    *     point.x = x_resolution - tmp.y;  point.y = tmp.x;
+    * which is the swap-and-invert this panel needs. Adding those flags applies
+    * the rotation a second time, which transposes the axes - a horizontal swipe
+    * then registers as a vertical one. The flags are only for panels whose
+    * touch layer is physically mounted rotated relative to the glass.
     */
    lvgl_pointer {
        compatible = "zephyr,lvgl-pointer-input";
        input = <&cst816s>;
-       swap-xy;
-       invert-y;
    };
 };
 
