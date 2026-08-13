@@ -11,7 +11,6 @@
 #include <zmk/endpoints.h>
 #include "widgets/modifier_indicator.h"
 #include "widgets/link_status.h"
-#include <zmk/display/widgets/output_status.h>
 #include <zmk/display/widgets/wpm_status.h>
 #include <fonts.h>
 
@@ -28,6 +27,9 @@ struct zmk_endpoint_instance zmk_endpoint_get_selected(void) {
 }
 bool zmk_ble_profile_is_open(uint8_t i) { return i >= 2; }      /* 3 and 4 unpaired */
 bool zmk_ble_profile_is_connected(uint8_t i) { return i == 1; }
+bool zmk_usb_is_hid_ready(void) { return true; }
+bool zmk_ble_active_profile_is_connected(void) { return true; }
+bool zmk_ble_active_profile_is_open(void) { return false; }
 
 static const char *const layer_names[] = {"Base", "Dvorak", "Steno",
                                           "Right", "Left", "Adjust"};
@@ -38,13 +40,6 @@ size_t zmk_keymap_layer_count(void) { return ARRAY_SIZE(layer_names); }
 const char *zmk_keymap_layer_name(uint8_t i) {
     return i < ARRAY_SIZE(layer_names) ? layer_names[i] : NULL;
 }
-
-int zmk_widget_output_status_init(struct zmk_widget_output_status *w, lv_obj_t *parent) {
-    w->obj = lv_label_create(parent);
-    lv_label_set_text(w->obj, LV_SYMBOL_WIFI " 2 " LV_SYMBOL_OK);
-    return 0;
-}
-lv_obj_t *zmk_widget_output_status_obj(struct zmk_widget_output_status *w) { return w->obj; }
 
 uint8_t zmk_wpm_get_state(void) { return 0; }
 
@@ -60,11 +55,36 @@ lv_obj_t *zmk_widget_modifier_indicator_obj(struct zmk_widget_modifier_indicator
     return w->obj;
 }
 
+/* Mirrors link_status.c's geometry (three labels, one per battery column plus a
+   shared rate in the gap). The real file is not compiled here because it pulls
+   in Bluetooth and HCI headers - keep this in step if that layout changes. */
 int zmk_widget_link_status_init(struct zmk_widget_link_status *w, lv_obj_t *parent) {
-    w->obj = lv_label_create(parent);
-    lv_obj_set_style_text_font(w->obj, &FoundryGridnikMedium_20, 0);
-    lv_obj_set_style_text_color(w->obj, lv_color_hex(0x606060), 0);
-    lv_label_set_text(w->obj, "L -54 R -61  133HZ");
+    w->obj = lv_obj_create(parent);
+    lv_obj_remove_style_all(w->obj);
+    lv_obj_set_size(w->obj, lv_pct(100), 22);
+
+    lv_obj_t *left = lv_label_create(w->obj);
+    lv_obj_set_style_text_font(left, &FoundryGridnikMedium_20, 0);
+    lv_obj_set_style_text_color(left, lv_color_hex(0x707070), 0);
+    lv_label_set_text(left, "-54");
+    lv_obj_set_width(left, 118);
+    lv_obj_set_style_text_align(left, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(left, LV_ALIGN_LEFT_MID, 16, 0);
+
+    lv_obj_t *right = lv_label_create(w->obj);
+    lv_obj_set_style_text_font(right, &FoundryGridnikMedium_20, 0);
+    lv_obj_set_style_text_color(right, lv_color_hex(0x707070), 0);
+    lv_label_set_text(right, "-61");
+    lv_obj_set_width(right, 118);
+    lv_obj_set_style_text_align(right, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(right, LV_ALIGN_RIGHT_MID, -16, 0);
+
+    lv_obj_t *rate = lv_label_create(w->obj);
+    lv_obj_set_style_text_font(rate, &FoundryGridnikMedium_20, 0);
+    lv_obj_set_style_text_color(rate, lv_color_hex(0x505050), 0);
+    lv_label_set_text(rate, "133HZ");
+    lv_obj_align(rate, LV_ALIGN_CENTER, 0, 0);
+
     return 0;
 }
 lv_obj_t *zmk_widget_link_status_obj(struct zmk_widget_link_status *w) { return w->obj; }

@@ -17,10 +17,10 @@ index 945e626..f153952 100644
 +      inversion. Use with a USB-logging build to derive the correct axis
 +      mapping from measurements instead of guessing.
 diff --git a/boards/shields/prospector_adapter/CMakeLists.txt b/boards/shields/prospector_adapter/CMakeLists.txt
-index 15e1b9e..ac5208b 100644
+index 15e1b9e..06502af 100644
 --- a/boards/shields/prospector_adapter/CMakeLists.txt
 +++ b/boards/shields/prospector_adapter/CMakeLists.txt
-@@ -11,9 +11,12 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
+@@ -11,9 +11,13 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
    zephyr_library_include_directories(include)
    zephyr_library_sources(src/brightness.c)
    zephyr_library_sources(src/custom_status_screen.c)
@@ -31,6 +31,7 @@ index 15e1b9e..ac5208b 100644
    zephyr_library_sources(src/widgets/battery_bar.c)
    zephyr_library_sources(src/widgets/modifier_indicator.c)
 +  zephyr_library_sources(src/widgets/link_status.c)
++  zephyr_library_sources(src/widgets/endpoint_status.c)
    zephyr_library_sources(${font_sources})
  endif()
 \ No newline at end of file
@@ -59,10 +60,10 @@ index 1041d1e..3ac6986 100644
  
  static uint8_t current_brightness = 100;
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..9b99713 100644
+index 7864c59..5e5c3b4 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
-@@ -5,7 +5,16 @@
+@@ -5,7 +5,14 @@
  
  #include "widgets/layer_roller.h"
  #include "widgets/battery_bar.h"
@@ -70,9 +71,7 @@ index 7864c59..9b99713 100644
 +#include "widgets/link_status.h"
 +#include "settings_screen.h"
 +
-+#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
-+#include <zmk/display/widgets/output_status.h>
-+#endif
++#include "widgets/endpoint_status.h"
 +
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
 +#include <zmk/display/widgets/wpm_status.h>
@@ -80,7 +79,7 @@ index 7864c59..9b99713 100644
  
  #include <fonts.h>
  
-@@ -14,9 +23,83 @@
+@@ -14,9 +21,81 @@
  #include <zephyr/logging/log.h>
  LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  
@@ -107,9 +106,7 @@ index 7864c59..9b99713 100644
  static struct zmk_widget_battery_bar battery_bar_widget;
 -static struct zmk_widget_modifier_indicator modifier_indicator_widget;
 +static struct zmk_widget_link_status link_status_widget;
-+#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
-+static struct zmk_widget_output_status output_status_widget;
-+#endif
++static struct zmk_widget_endpoint_status endpoint_status_widget;
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
 +static struct zmk_widget_wpm_status wpm_status_widget;
 +#endif
@@ -165,7 +162,7 @@ index 7864c59..9b99713 100644
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +107,64 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +103,61 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
@@ -181,14 +178,11 @@ index 7864c59..9b99713 100644
 -    // lv_obj_set_width(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100));
 -    lv_obj_set_size(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100), 48);
 -    lv_obj_align(zmk_widget_battery_bar_obj(&battery_bar_widget), LV_ALIGN_BOTTOM_MID, 0, 0);
-+#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
-+    // Keeps LV_FONT_DEFAULT: the endpoint icons are LV_SYMBOL_* glyphs, which
-+    // live in Montserrat, not in this module's custom fonts.
-+    zmk_widget_output_status_init(&output_status_widget, screen);
-+    lv_obj_t *output_status_obj = zmk_widget_output_status_obj(&output_status_widget);
-+    style_text(output_status_obj, NULL, 0xFFFFFF);
-+    lv_obj_align(output_status_obj, LV_ALIGN_TOP_RIGHT, -10, 6);
-+#endif
++    // Both transports shown together, with a marker on whichever is actually
++    // carrying keys - see endpoint_status.c.
++    zmk_widget_endpoint_status_init(&endpoint_status_widget, screen);
++    lv_obj_align(zmk_widget_endpoint_status_obj(&endpoint_status_widget), LV_ALIGN_TOP_RIGHT, -10,
++                 4);
  
 +    /* -- main row: layer on the left, typing speed on the right ---------- */
      zmk_widget_layer_roller_init(&layer_roller_widget, screen);
@@ -225,7 +219,7 @@ index 7864c59..9b99713 100644
 +    lv_obj_align(zmk_widget_battery_bar_obj(&battery_bar_widget), LV_ALIGN_BOTTOM_MID, 0, -22);
 +
 +    zmk_widget_link_status_init(&link_status_widget, screen);
-+    lv_obj_align(zmk_widget_link_status_obj(&link_status_widget), LV_ALIGN_BOTTOM_MID, 0, -2);
++    lv_obj_align(zmk_widget_link_status_obj(&link_status_widget), LV_ALIGN_BOTTOM_MID, 0, 0);
 +
 +    lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
 +    lv_obj_add_event_cb(screen, status_gesture_cb, LV_EVENT_GESTURE, NULL);
@@ -241,10 +235,10 @@ index 7864c59..9b99713 100644
 -
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..e80f66a
+index 0000000..f2db73c
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,233 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -303,10 +297,16 @@ index 0000000..e80f66a
 +
 +    for (int i = 0; i < SETTINGS_PROFILE_COUNT; i++) {
 +        bool selected = (i == active);
-+        // "open" means the profile holds no bond. Such a profile stays
-+        // selectable, because selecting it is how you pair a new host - it just
-+        // reads as empty rather than looking identical to a paired one.
++        // "open" means the profile holds no bond. Unpaired profiles are shown
++        // but not selectable. Note this means a new host cannot be paired from
++        // here - use the &bt keys on the adjust layer for that.
 +        bool unpaired = zmk_ble_profile_is_open((uint8_t)i);
++
++        if (unpaired) {
++            lv_obj_remove_flag(profile_buttons[i], LV_OBJ_FLAG_CLICKABLE);
++        } else {
++            lv_obj_add_flag(profile_buttons[i], LV_OBJ_FLAG_CLICKABLE);
++        }
 +
 +        uint32_t bg = selected ? 0xF0F0F0 : (unpaired ? 0x141414 : 0x303030);
 +        uint32_t fg = selected ? 0x000000 : (unpaired ? 0x4A4A4A : 0xC0C0C0);
@@ -323,19 +323,11 @@ index 0000000..e80f66a
 +    }
 +
 +    if (output_label != NULL) {
-+        // Show what is actually carrying keys, not merely what is preferred.
-+        // zmk_endpoint_get_selected() falls back to USB when the preferred BLE
-+        // profile is not connected, and that fallback is silent everywhere else.
-+        enum zmk_transport selected = zmk_endpoint_get_selected().transport;
-+        enum zmk_transport preferred = zmk_endpoint_get_preferred_transport();
-+
-+        lv_label_set_text(output_label, selected == ZMK_TRANSPORT_USB    ? "USB"
-+                                        : selected == ZMK_TRANSPORT_BLE ? "BLE"
-+                                                                        : "NONE");
-+        // Amber when the preference cannot be honoured, so a toggle that
-+        // appears to do nothing is at least explained.
-+        lv_obj_set_style_text_color(output_label,
-+                                    lv_color_hex(preferred == selected ? 0xF0F0F0 : 0xFFB802), 0);
++        // Plain: this button is the preference toggle. What is actually
++        // carrying keys is shown by the endpoint widget on the status screen.
++        lv_label_set_text(output_label, zmk_endpoint_get_preferred_transport() == ZMK_TRANSPORT_USB
++                                            ? "USB"
++                                            : "BLE");
 +    }
 +}
 +
@@ -609,12 +601,164 @@ index a43f213..50238bf 100644
          lv_obj_set_style_opa(nc_num, 255, 0);
      }
  
+diff --git a/boards/shields/prospector_adapter/src/widgets/endpoint_status.c b/boards/shields/prospector_adapter/src/widgets/endpoint_status.c
+new file mode 100644
+index 0000000..72af130
+--- /dev/null
++++ b/boards/shields/prospector_adapter/src/widgets/endpoint_status.c
+@@ -0,0 +1,120 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "endpoint_status.h"
++
++#include <zmk/ble.h>
++#include <zmk/display.h>
++#include <zmk/endpoints.h>
++#include <zmk/event_manager.h>
++#include <zmk/events/ble_active_profile_changed.h>
++#include <zmk/events/endpoint_changed.h>
++#include <zmk/events/usb_conn_state_changed.h>
++#include <zmk/usb.h>
++
++#include <fonts.h>
++
++#include <zephyr/logging/log.h>
++LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
++
++/*
++ * Both transports listed together with a marker on the one actually carrying
++ * keys, after the arrangement YADS (janpfischer/zmk-dongle-screen) uses. Showing
++ * only the active one hides the interesting case: preferring BLE while a
++ * disconnected profile silently forces the traffic back onto USB.
++ *
++ * Two labels rather than one recoloured string - the module's fonts are
++ * ASCII-only and per-label colours avoid parsing markup.
++ */
++
++#define COLOR_ACTIVE 0xFFFFFF
++#define COLOR_IDLE 0x585858
++#define COLOR_USB_NOT_READY 0xE04040
++#define COLOR_BLE_CONNECTED 0x40E070
++#define COLOR_BLE_BONDED 0x4A90E2
++
++static sys_slist_t widgets = SYS_SLIST_STATIC_INIT(&widgets);
++
++struct endpoint_status_state {
++    enum zmk_transport selected;
++    uint8_t profile_index;
++    bool profile_connected;
++    bool profile_bonded;
++    bool usb_ready;
++};
++
++static struct endpoint_status_state endpoint_status_get_state(const zmk_event_t *eh) {
++    ARG_UNUSED(eh);
++
++    return (struct endpoint_status_state){
++        .selected = zmk_endpoint_get_selected().transport,
++        .profile_index = (uint8_t)zmk_ble_active_profile_index(),
++        .profile_connected = zmk_ble_active_profile_is_connected(),
++        .profile_bonded = !zmk_ble_active_profile_is_open(),
++        .usb_ready = zmk_usb_is_hid_ready(),
++    };
++}
++
++static void render(struct zmk_widget_endpoint_status *widget, struct endpoint_status_state state) {
++    bool on_usb = (state.selected == ZMK_TRANSPORT_USB);
++    bool on_ble = (state.selected == ZMK_TRANSPORT_BLE);
++
++    lv_label_set_text(widget->usb_label, on_usb ? "> USB" : "USB");
++    lv_obj_set_style_text_color(widget->usb_label,
++                                lv_color_hex(!state.usb_ready ? COLOR_USB_NOT_READY
++                                             : on_usb         ? COLOR_ACTIVE
++                                                              : COLOR_IDLE),
++                                0);
++
++    lv_label_set_text_fmt(widget->ble_label, on_ble ? "> BLE %d" : "BLE %d",
++                          state.profile_index + 1);
++
++    uint32_t ble_color = COLOR_IDLE;
++    if (state.profile_connected) {
++        ble_color = on_ble ? COLOR_ACTIVE : COLOR_BLE_CONNECTED;
++    } else if (state.profile_bonded) {
++        ble_color = COLOR_BLE_BONDED;
++    }
++    lv_obj_set_style_text_color(widget->ble_label, lv_color_hex(ble_color), 0);
++}
++
++void endpoint_status_update_cb(struct endpoint_status_state state) {
++    struct zmk_widget_endpoint_status *widget;
++    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) { render(widget, state); }
++}
++
++ZMK_DISPLAY_WIDGET_LISTENER(widget_endpoint_status, struct endpoint_status_state,
++                            endpoint_status_update_cb, endpoint_status_get_state)
++ZMK_SUBSCRIPTION(widget_endpoint_status, zmk_endpoint_changed);
++ZMK_SUBSCRIPTION(widget_endpoint_status, zmk_ble_active_profile_changed);
++ZMK_SUBSCRIPTION(widget_endpoint_status, zmk_usb_conn_state_changed);
++
++int zmk_widget_endpoint_status_init(struct zmk_widget_endpoint_status *widget, lv_obj_t *parent) {
++    widget->obj = lv_obj_create(parent);
++    lv_obj_remove_style_all(widget->obj);
++    lv_obj_set_size(widget->obj, 96, 46);
++
++    widget->usb_label = lv_label_create(widget->obj);
++    lv_obj_set_style_text_font(widget->usb_label, &FoundryGridnikMedium_20, 0);
++    lv_obj_set_style_text_color(widget->usb_label, lv_color_hex(COLOR_IDLE), 0);
++    lv_label_set_text(widget->usb_label, "USB");
++    lv_obj_align(widget->usb_label, LV_ALIGN_TOP_RIGHT, 0, 0);
++
++    widget->ble_label = lv_label_create(widget->obj);
++    lv_obj_set_style_text_font(widget->ble_label, &FoundryGridnikMedium_20, 0);
++    lv_obj_set_style_text_color(widget->ble_label, lv_color_hex(COLOR_IDLE), 0);
++    lv_label_set_text(widget->ble_label, "BLE 1");
++    lv_obj_align(widget->ble_label, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
++
++    sys_slist_append(&widgets, &widget->node);
++    widget_endpoint_status_init();
++
++    return 0;
++}
++
++lv_obj_t *zmk_widget_endpoint_status_obj(struct zmk_widget_endpoint_status *widget) {
++    return widget->obj;
++}
+diff --git a/boards/shields/prospector_adapter/src/widgets/endpoint_status.h b/boards/shields/prospector_adapter/src/widgets/endpoint_status.h
+new file mode 100644
+index 0000000..366fcc3
+--- /dev/null
++++ b/boards/shields/prospector_adapter/src/widgets/endpoint_status.h
+@@ -0,0 +1,20 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#pragma once
++
++#include <lvgl.h>
++#include <zephyr/kernel.h>
++
++struct zmk_widget_endpoint_status {
++    sys_snode_t node;
++    lv_obj_t *obj;
++    lv_obj_t *usb_label;
++    lv_obj_t *ble_label;
++};
++
++int zmk_widget_endpoint_status_init(struct zmk_widget_endpoint_status *widget, lv_obj_t *parent);
++lv_obj_t *zmk_widget_endpoint_status_obj(struct zmk_widget_endpoint_status *widget);
 diff --git a/boards/shields/prospector_adapter/src/widgets/link_status.c b/boards/shields/prospector_adapter/src/widgets/link_status.c
 new file mode 100644
-index 0000000..54c2e38
+index 0000000..989fc0b
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/widgets/link_status.c
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,188 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -654,7 +798,16 @@ index 0000000..54c2e38
 +
 +// Every font in this module is generated with an ASCII-only range and
 +// FoundryGridnikMedium_20 stops at 0x60, so the text here stays upper case.
-+#define LINK_TEXT_NO_LINK "NO LINK"
++#define LINK_TEXT_NO_LINK "--"
++
++/*
++ * The battery strip is a flex row with 16px horizontal padding and a 12px gap,
++ * so on a 280px canvas each column is about 118px wide, centred near x=75 and
++ * x=205. These labels use the same geometry so each half's signal sits directly
++ * under its own battery, rather than in one shared line.
++ */
++#define LINK_COLUMN_W 118
++#define LINK_COLUMN_PAD 16
 +
 +static sys_slist_t widgets = SYS_SLIST_STATIC_INIT(&widgets);
 +static struct k_work_delayable link_poll_work;
@@ -709,48 +862,36 @@ index 0000000..54c2e38
 +    return (uint16_t)(800U / info.le.interval);
 +}
 +
-+static void render(lv_obj_t *label) {
-+    char text[48] = {};
-+    size_t used = 0;
++static void render(struct zmk_widget_link_status *widget) {
 +    uint16_t hz = 0;
-+    bool any = false;
 +
-+    for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
++    for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT && i < 2; i++) {
++        lv_obj_t *label = (i == 0) ? widget->left_label : widget->right_label;
 +        struct bt_conn *conn = prospector_peripheral_conn(i);
 +        int8_t rssi = 0;
 +
 +        if (conn == NULL) {
++            lv_label_set_text(label, LINK_TEXT_NO_LINK);
 +            continue;
 +        }
-+
-+        any = true;
 +
 +        if (hz == 0) {
 +            hz = conn_interval_hz(conn);
 +        }
 +
 +        if (read_conn_rssi(conn, &rssi) < 0) {
++            lv_label_set_text(label, LINK_TEXT_NO_LINK);
 +            continue;
 +        }
 +
-+        used += snprintk(text + used, sizeof(text) - used, "%s%d ",
-+                         ZMK_SPLIT_BLE_PERIPHERAL_COUNT == 2 ? (i == 0 ? "L " : "R ") : "", rssi);
-+
-+        if (used >= sizeof(text)) {
-+            break;
-+        }
++        lv_label_set_text_fmt(label, "%d", rssi);
 +    }
 +
-+    if (!any) {
-+        lv_label_set_text(label, LINK_TEXT_NO_LINK);
-+        return;
++    if (hz > 0) {
++        lv_label_set_text_fmt(widget->rate_label, "%uHZ", hz);
++    } else {
++        lv_label_set_text(widget->rate_label, "");
 +    }
-+
-+    if (hz > 0 && used < sizeof(text)) {
-+        snprintk(text + used, sizeof(text) - used, " %uHZ", hz);
-+    }
-+
-+    lv_label_set_text(label, text);
 +}
 +
 +// Runs on ZMK's display work queue, which is the same queue that drives
@@ -760,16 +901,38 @@ index 0000000..54c2e38
 +static void link_poll_work_cb(struct k_work *work) {
 +    struct zmk_widget_link_status *widget;
 +
-+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) { render(widget->obj); }
++    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) { render(widget); }
 +
 +    k_work_schedule_for_queue(zmk_display_work_q(), &link_poll_work, LINK_POLL_INTERVAL);
 +}
 +
++static lv_obj_t *make_label(lv_obj_t *parent, uint32_t color) {
++    lv_obj_t *label = lv_label_create(parent);
++    lv_obj_set_style_text_font(label, &FoundryGridnikMedium_20, 0);
++    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
++    lv_label_set_text(label, LINK_TEXT_NO_LINK);
++    return label;
++}
++
 +int zmk_widget_link_status_init(struct zmk_widget_link_status *widget, lv_obj_t *parent) {
-+    widget->obj = lv_label_create(parent);
-+    lv_obj_set_style_text_font(widget->obj, &FoundryGridnikMedium_20, 0);
-+    lv_obj_set_style_text_color(widget->obj, lv_color_hex(0x606060), 0);
-+    lv_label_set_text(widget->obj, LINK_TEXT_NO_LINK);
++    widget->obj = lv_obj_create(parent);
++    lv_obj_remove_style_all(widget->obj);
++    lv_obj_set_size(widget->obj, lv_pct(100), 22);
++
++    widget->left_label = make_label(widget->obj, 0x707070);
++    lv_obj_set_width(widget->left_label, LINK_COLUMN_W);
++    lv_obj_set_style_text_align(widget->left_label, LV_TEXT_ALIGN_CENTER, 0);
++    lv_obj_align(widget->left_label, LV_ALIGN_LEFT_MID, LINK_COLUMN_PAD, 0);
++
++    widget->right_label = make_label(widget->obj, 0x707070);
++    lv_obj_set_width(widget->right_label, LINK_COLUMN_W);
++    lv_obj_set_style_text_align(widget->right_label, LV_TEXT_ALIGN_CENTER, 0);
++    lv_obj_align(widget->right_label, LV_ALIGN_RIGHT_MID, -LINK_COLUMN_PAD, 0);
++
++    // Shared by both halves, so it sits in the gap between the two columns.
++    widget->rate_label = make_label(widget->obj, 0x505050);
++    lv_label_set_text(widget->rate_label, "");
++    lv_obj_align(widget->rate_label, LV_ALIGN_CENTER, 0, 0);
 +
 +    sys_slist_append(&widgets, &widget->node);
 +
@@ -786,10 +949,10 @@ index 0000000..54c2e38
 +lv_obj_t *zmk_widget_link_status_obj(struct zmk_widget_link_status *widget) { return widget->obj; }
 diff --git a/boards/shields/prospector_adapter/src/widgets/link_status.h b/boards/shields/prospector_adapter/src/widgets/link_status.h
 new file mode 100644
-index 0000000..7e2a4cf
+index 0000000..60af027
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/widgets/link_status.h
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,21 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -804,6 +967,9 @@ index 0000000..7e2a4cf
 +struct zmk_widget_link_status {
 +    sys_snode_t node;
 +    lv_obj_t *obj;
++    lv_obj_t *left_label;
++    lv_obj_t *right_label;
++    lv_obj_t *rate_label;
 +};
 +
 +int zmk_widget_link_status_init(struct zmk_widget_link_status *widget, lv_obj_t *parent);

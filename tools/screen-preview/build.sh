@@ -40,6 +40,7 @@ SRCS=(
   "$SHIELD/src/settings_screen.c"
   "$SHIELD/src/widgets/layer_roller.c"
   "$SHIELD/src/widgets/battery_bar.c"
+  "$SHIELD/src/widgets/endpoint_status.c"
   "$ROOT/.zmk-workspace/zmk/app/src/display/widgets/wpm_status.c"
 )
 while IFS= read -r f; do SRCS+=("$f"); done < <(find "$SHIELD/src/fonts" -name '*.c')

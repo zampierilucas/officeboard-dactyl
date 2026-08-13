@@ -21,6 +21,11 @@ struct connection_update_state { uint8_t source; bool connected; };
 extern void battery_bar_battery_update_cb(struct battery_update_state state);
 extern void battery_bar_connection_update_cb(struct connection_update_state state);
 struct wpm_status_state { uint8_t wpm; };
+struct endpoint_status_state {
+    int selected; uint8_t profile_index;
+    bool profile_connected; bool profile_bonded; bool usb_ready;
+};
+extern void endpoint_status_update_cb(struct endpoint_status_state state);
 extern void wpm_status_update_cb(struct wpm_status_state state);
 
 static uint8_t rgb[W * H * 3];
@@ -66,6 +71,8 @@ int main(int argc, char **argv) {
     /* The first keypress fires a WPM event - this is where the widget was
        observed jumping to the bottom-right corner. */
     wpm_status_update_cb((struct wpm_status_state){62});
+    /* selected = ZMK_TRANSPORT_USB(1), profile 2, bonded and connected */
+    endpoint_status_update_cb((struct endpoint_status_state){1, 1, true, true, true});
 
     for (int i = 0; i < 80; i++) {
         fake_ms += 30;
