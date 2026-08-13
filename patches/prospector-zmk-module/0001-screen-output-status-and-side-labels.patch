@@ -241,10 +241,10 @@ index 7864c59..9b99713 100644
 -
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..38b2871
+index 0000000..e80f66a
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,235 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -256,7 +256,11 @@ index 0000000..38b2871
 +#include <zephyr/kernel.h>
 +
 +#include <zmk/ble.h>
++#include <zmk/display.h>
 +#include <zmk/endpoints.h>
++#include <zmk/event_manager.h>
++#include <zmk/events/ble_active_profile_changed.h>
++#include <zmk/events/endpoint_changed.h>
 +
 +#include <fonts.h>
 +
@@ -291,22 +295,47 @@ index 0000000..38b2871
 +}
 +
 +static void refresh_state(void) {
++    if (settings_screen == NULL) {
++        return;
++    }
++
 +    int active = zmk_ble_active_profile_index();
 +
 +    for (int i = 0; i < SETTINGS_PROFILE_COUNT; i++) {
 +        bool selected = (i == active);
-+        lv_obj_set_style_bg_color(profile_buttons[i],
-+                                  lv_color_hex(selected ? 0xF0F0F0 : 0x303030), LV_PART_MAIN);
++        // "open" means the profile holds no bond. Such a profile stays
++        // selectable, because selecting it is how you pair a new host - it just
++        // reads as empty rather than looking identical to a paired one.
++        bool unpaired = zmk_ble_profile_is_open((uint8_t)i);
++
++        uint32_t bg = selected ? 0xF0F0F0 : (unpaired ? 0x141414 : 0x303030);
++        uint32_t fg = selected ? 0x000000 : (unpaired ? 0x4A4A4A : 0xC0C0C0);
++
++        lv_obj_set_style_bg_color(profile_buttons[i], lv_color_hex(bg), LV_PART_MAIN);
++        lv_obj_set_style_border_width(profile_buttons[i], unpaired ? 1 : 0, LV_PART_MAIN);
++        lv_obj_set_style_border_color(profile_buttons[i], lv_color_hex(0x3A3A3A), LV_PART_MAIN);
++        lv_obj_set_style_border_opa(profile_buttons[i], LV_OPA_COVER, LV_PART_MAIN);
++
 +        lv_obj_t *label = lv_obj_get_child(profile_buttons[i], 0);
 +        if (label != NULL) {
-+            lv_obj_set_style_text_color(label, lv_color_hex(selected ? 0x000000 : 0xC0C0C0), 0);
++            lv_obj_set_style_text_color(label, lv_color_hex(fg), 0);
 +        }
 +    }
 +
 +    if (output_label != NULL) {
-+        lv_label_set_text(output_label,
-+                          zmk_endpoint_get_preferred_transport() == ZMK_TRANSPORT_USB ? "USB"
-+                                                                                      : "BLE");
++        // Show what is actually carrying keys, not merely what is preferred.
++        // zmk_endpoint_get_selected() falls back to USB when the preferred BLE
++        // profile is not connected, and that fallback is silent everywhere else.
++        enum zmk_transport selected = zmk_endpoint_get_selected().transport;
++        enum zmk_transport preferred = zmk_endpoint_get_preferred_transport();
++
++        lv_label_set_text(output_label, selected == ZMK_TRANSPORT_USB    ? "USB"
++                                        : selected == ZMK_TRANSPORT_BLE ? "BLE"
++                                                                        : "NONE");
++        // Amber when the preference cannot be honoured, so a toggle that
++        // appears to do nothing is at least explained.
++        lv_obj_set_style_text_color(output_label,
++                                    lv_color_hex(preferred == selected ? 0xF0F0F0 : 0xFFB802), 0);
 +    }
 +}
 +
@@ -329,6 +358,31 @@ index 0000000..38b2871
 +
 +    prospector_set_brightness((uint8_t)lv_slider_get_value(slider));
 +}
++
++/*
++ * Keeps the screen honest when the change comes from somewhere else - the
++ * &bt / &out keys on the adjust layer, or a host connecting or dropping.
++ * Routed through ZMK_DISPLAY_WIDGET_LISTENER so the LVGL work happens on the
++ * display work queue rather than the event thread.
++ */
++struct settings_refresh_state {
++    uint8_t unused;
++};
++
++static struct settings_refresh_state settings_refresh_get_state(const zmk_event_t *eh) {
++    ARG_UNUSED(eh);
++    return (struct settings_refresh_state){0};
++}
++
++static void settings_refresh_update_cb(struct settings_refresh_state state) {
++    ARG_UNUSED(state);
++    refresh_state();
++}
++
++ZMK_DISPLAY_WIDGET_LISTENER(prospector_settings_refresh, struct settings_refresh_state,
++                            settings_refresh_update_cb, settings_refresh_get_state)
++ZMK_SUBSCRIPTION(prospector_settings_refresh, zmk_endpoint_changed);
++ZMK_SUBSCRIPTION(prospector_settings_refresh, zmk_ble_active_profile_changed);
 +
 +lv_obj_t *prospector_settings_screen(void) {
 +    if (settings_screen != NULL) {
@@ -413,11 +467,16 @@ index 0000000..38b2871
 +    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN);
 +    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR);
 +    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_KNOB);
-+    lv_obj_set_style_radius(slider, 7, LV_PART_MAIN);
-+    lv_obj_set_style_radius(slider, 7, LV_PART_INDICATOR);
++    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
++    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
++    // A square knob sits over the rounded ends of the track and squares them
++    // off; round it and inset it slightly so the track stays visible.
++    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
++    lv_obj_set_style_pad_all(slider, 3, LV_PART_KNOB);
 +    lv_obj_add_event_cb(slider, brightness_changed, LV_EVENT_VALUE_CHANGED, NULL);
 +
 +    refresh_state();
++    prospector_settings_refresh_init();
 +
 +    return settings_screen;
 +}

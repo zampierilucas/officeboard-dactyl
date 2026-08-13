@@ -21,7 +21,13 @@ int prospector_set_brightness(uint8_t p) { (void)p; return 0; }
 int zmk_ble_prof_select(uint8_t i) { (void)i; return 0; }
 int zmk_ble_active_profile_index(void) { return 1; }
 int zmk_endpoint_toggle_preferred_transport(void) { return 0; }
-enum zmk_transport zmk_endpoint_get_preferred_transport(void) { return ZMK_TRANSPORT_USB; }
+enum zmk_transport zmk_endpoint_get_preferred_transport(void) { return ZMK_TRANSPORT_BLE; }
+struct zmk_endpoint_instance zmk_endpoint_get_selected(void) {
+    /* preferred BLE but actually on USB - the silent-fallback case */
+    return (struct zmk_endpoint_instance){ZMK_TRANSPORT_USB};
+}
+bool zmk_ble_profile_is_open(uint8_t i) { return i >= 2; }      /* 3 and 4 unpaired */
+bool zmk_ble_profile_is_connected(uint8_t i) { return i == 1; }
 
 static const char *const layer_names[] = {"Base", "Dvorak", "Steno",
                                           "Right", "Left", "Adjust"};
