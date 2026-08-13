@@ -17,3 +17,7 @@ optional/
 !boards/zephyr/
 boards/zephyr/*
 !boards/zephyr/module.yml
+
+# screen preview harness build output
+tools/screen-preview/.build/
+tools/screen-preview/screen.png
