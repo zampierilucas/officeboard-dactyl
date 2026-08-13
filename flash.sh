@@ -14,12 +14,13 @@ CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
 if [ $# -eq 0 ]; then
-    echo -e "${RED}Usage: $0 [left|right|dongle|dongle-log|left-ble|right-ble|reset]${NC}"
+    echo -e "${RED}Usage: $0 [left|right|dongle|dongle-prospector|dongle-log|left-ble|right-ble|reset]${NC}"
     echo ""
     echo -e "${BLUE}Dongle mode (use with USB dongle):${NC}"
     echo -e "${CYAN}  $0 left        ${NC}# Left half (peripheral)"
     echo -e "${CYAN}  $0 right       ${NC}# Right half (peripheral)"
-    echo -e "${CYAN}  $0 dongle      ${NC}# USB dongle (central)"
+    echo -e "${CYAN}  $0 dongle      ${NC}# USB dongle (central, nice!nano)"
+    echo -e "${CYAN}  $0 dongle-prospector ${NC}# Prospector dongle (XIAO nRF52840 + display)"
     echo ""
     echo -e "${BLUE}Dongle-less mode (direct Bluetooth):${NC}"
     echo -e "${CYAN}  $0 left-ble    ${NC}# Left half (central, connects to host)"
@@ -53,6 +54,10 @@ case $TARGET in
     dongle)
         FIRMWARE="build/dactyl_manuform_5x6_dongle_studio.uf2"
         ;;
+    dongle-prospector)
+        FIRMWARE="build/dactyl_manuform_5x6_dongle_prospector.uf2"
+        TARGET="prospector dongle (XIAO nRF52840 + display)"
+        ;;
     dongle-log)
         FIRMWARE="build/dactyl_manuform_5x6_dongle-logging.uf2"
         TARGET="dongle (with logging)"
@@ -63,7 +68,7 @@ case $TARGET in
         ;;
     *)
         echo -e "${RED}Error: Invalid target '$TARGET'${NC}"
-        echo -e "${YELLOW}Valid targets: left, right, dongle, dongle-log, left-ble, right-ble, reset${NC}"
+        echo -e "${YELLOW}Valid targets: left, right, dongle, dongle-prospector, dongle-log, left-ble, right-ble, reset${NC}"
         exit 1
         ;;
 esac
@@ -89,7 +94,7 @@ detect_bootloader_device() {
             local is_removable=$(cat "/sys/block/$dev_name/removable")
             if [ "$is_removable" = "1" ]; then
                 local label=$(lsblk -no LABEL "$dev" 2>/dev/null || echo "")
-                if [[ "$label" =~ NICENANO|BOOT|RPI-RP2|UF2 ]] || [ -z "$label" ]; then
+                if [[ "$label" =~ NICENANO|XIAO|BOOT|RPI-RP2|UF2 ]] || [ -z "$label" ]; then
                     echo -e "${GREEN}Found existing bootloader device: $dev${NC}" >&2
                     echo "$dev"
                     return 0
@@ -145,33 +150,60 @@ DEVICE=$(detect_bootloader_device)
 echo -e "${GREEN}Device detected: $DEVICE${NC}"
 sleep 1  # Give it a moment to settle
 
-mkdir -p "$MOUNT_POINT"
+# Desktops running udisks automount these bootloader drives the moment they
+# appear, which makes a plain `sudo mount` fail with "already mounted". Reuse an
+# existing mount when there is one, otherwise mount without sudo via udisksctl,
+# and only fall back to sudo when neither is available.
+MOUNT_MODE=""
 
-# Cleanup function
+existing_mount() {
+    findmnt -n -o TARGET --source "$1" 2>/dev/null | head -1
+}
+
 cleanup() {
-    if mountpoint -q "$MOUNT_POINT" 2>/dev/null; then
-        echo -e "${YELLOW}Cleaning up mount...${NC}"
-        sudo umount "$MOUNT_POINT"
-    fi
-    if [ -d "$MOUNT_POINT" ]; then
-        rmdir "$MOUNT_POINT"
-    fi
+    # The board reboots as soon as the UF2 lands, so the unmount usually races
+    # against the device disappearing - that is expected, not an error.
+    case "$MOUNT_MODE" in
+        udisks) udisksctl unmount -b "$DEVICE" >/dev/null 2>&1 || true ;;
+        sudo)
+            mountpoint -q "$MOUNT_POINT" 2>/dev/null && sudo umount "$MOUNT_POINT" 2>/dev/null || true
+            [ -d "$MOUNT_POINT" ] && rmdir "$MOUNT_POINT" 2>/dev/null || true
+            ;;
+    esac
 }
 
 trap cleanup EXIT
 
-echo -e "${BLUE}Mounting $DEVICE...${NC}"
-sudo mount "$DEVICE" "$MOUNT_POINT"
+MNT=$(existing_mount "$DEVICE")
+if [ -n "$MNT" ]; then
+    echo -e "${GREEN}Already mounted at $MNT${NC}"
+    MOUNT_MODE="existing"
+elif command -v udisksctl >/dev/null 2>&1 && udisksctl mount -b "$DEVICE" >/dev/null 2>&1; then
+    MNT=$(existing_mount "$DEVICE")
+    echo -e "${BLUE}Mounted $DEVICE at $MNT${NC}"
+    MOUNT_MODE="udisks"
+else
+    echo -e "${BLUE}Mounting $DEVICE at $MOUNT_POINT...${NC}"
+    mkdir -p "$MOUNT_POINT"
+    sudo mount "$DEVICE" "$MOUNT_POINT"
+    MNT="$MOUNT_POINT"
+    MOUNT_MODE="sudo"
+fi
+
+if [ -z "$MNT" ]; then
+    echo -e "${RED}Error: could not determine mount point for $DEVICE${NC}"
+    exit 1
+fi
 
 echo -e "${BLUE}Copying firmware...${NC}"
-sudo cp "$FIRMWARE" "$MOUNT_POINT/"
+if [ -w "$MNT" ]; then
+    cp "$FIRMWARE" "$MNT/"
+else
+    sudo cp "$FIRMWARE" "$MNT/"
+fi
 
 echo -e "${BLUE}Syncing filesystem...${NC}"
-sudo sync
-
-echo -e "${BLUE}Unmounting...${NC}"
-sudo umount "$MOUNT_POINT"
-rmdir "$MOUNT_POINT"
+sync
 
 echo ""
 echo -e "${GREEN}✓ Successfully flashed $TARGET!${NC}"
