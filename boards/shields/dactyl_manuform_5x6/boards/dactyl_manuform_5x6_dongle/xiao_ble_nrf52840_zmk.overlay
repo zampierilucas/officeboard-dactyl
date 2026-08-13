@@ -142,18 +142,23 @@ disp_spi: &spi3 {
    /*
     * Feeds touch events to LVGL.
     *
-    * Deliberately no swap-xy/invert-x/invert-y here. lvgl_pointer_input.c
-    * already rotates the touch point to match the display orientation, and for
-    * DISPLAY_ORIENTATION_ROTATED_270 it does exactly
+    * No swap-xy: lvgl_pointer_input.c already rotates the touch point to match
+    * the display orientation, and for DISPLAY_ORIENTATION_ROTATED_270 it does
     *     point.x = x_resolution - tmp.y;  point.y = tmp.x;
-    * which is the swap-and-invert this panel needs. Adding those flags applies
-    * the rotation a second time, which transposes the axes - a horizontal swipe
-    * then registers as a vertical one. The flags are only for panels whose
-    * touch layer is physically mounted rotated relative to the glass.
+    * which is the swap this panel needs. Adding swap-xy applies the rotation
+    * twice and transposes the axes.
+    *
+    * Both inversions ARE needed though: with the rotation alone, touches came
+    * out reversed on both axes - swipes registered upside down and the
+    * brightness slider ran backwards. Both axes wrong together is a 180 degree
+    * error, i.e. the touch layer is mounted rotated half a turn relative to the
+    * glass, which is exactly what these flags are for.
     */
    lvgl_pointer {
        compatible = "zephyr,lvgl-pointer-input";
        input = <&cst816s>;
+       invert-x;
+       invert-y;
    };
 };
 

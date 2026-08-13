@@ -1,12 +1,31 @@
+diff --git a/Kconfig b/Kconfig
+index 945e626..f153952 100644
+--- a/Kconfig
++++ b/Kconfig
+@@ -18,4 +18,11 @@ config PROSPECTOR_FIXED_BRIGHTNESS
+     int "Fixed display brightness"
+     default 50
+     range 1 100
+-    depends on !PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR
+\ No newline at end of file
++    depends on !PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR
++config PROSPECTOR_TOUCH_DEBUG
++    bool "Log raw touch input events"
++    default n
++    help
++      Logs every touch event as reported by the controller, before rotation or
++      inversion. Use with a USB-logging build to derive the correct axis
++      mapping from measurements instead of guessing.
 diff --git a/boards/shields/prospector_adapter/CMakeLists.txt b/boards/shields/prospector_adapter/CMakeLists.txt
-index 15e1b9e..b9f05e4 100644
+index 15e1b9e..ac5208b 100644
 --- a/boards/shields/prospector_adapter/CMakeLists.txt
 +++ b/boards/shields/prospector_adapter/CMakeLists.txt
-@@ -11,9 +11,11 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
+@@ -11,9 +11,12 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
    zephyr_library_include_directories(include)
    zephyr_library_sources(src/brightness.c)
    zephyr_library_sources(src/custom_status_screen.c)
 +  zephyr_library_sources(src/settings_screen.c)
++  zephyr_library_sources(src/touch_debug.c)
    zephyr_library_sources(src/display_rotate_init.c)
    zephyr_library_sources(src/widgets/layer_roller.c)
    zephyr_library_sources(src/widgets/battery_bar.c)
@@ -420,6 +439,42 @@ index 0000000..52af6d2
 +
 +/* Builds the settings screen. Created lazily on first swipe and then reused. */
 +lv_obj_t *prospector_settings_screen(void);
+diff --git a/boards/shields/prospector_adapter/src/touch_debug.c b/boards/shields/prospector_adapter/src/touch_debug.c
+new file mode 100644
+index 0000000..2b5b72f
+--- /dev/null
++++ b/boards/shields/prospector_adapter/src/touch_debug.c
+@@ -0,0 +1,30 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include <zephyr/kernel.h>
++#include <zephyr/input/input.h>
++
++#include <zephyr/logging/log.h>
++LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
++
++#if IS_ENABLED(CONFIG_PROSPECTOR_TOUCH_DEBUG)
++
++/*
++ * Logs raw touch events before any rotation or inversion is applied, so the
++ * mapping can be derived from measurements rather than guessed. Touch a known
++ * corner and compare the reported values against the panel's native 240x280
++ * frame. INPUT_ABS_X is code 0, INPUT_ABS_Y is 1, INPUT_BTN_TOUCH is 0x14a.
++ */
++static void prospector_touch_debug_cb(struct input_event *evt, void *user_data) {
++    ARG_UNUSED(user_data);
++
++    LOG_INF("touch raw type=%u code=%u value=%d sync=%u", evt->type, evt->code, evt->value,
++            evt->sync);
++}
++
++INPUT_CALLBACK_DEFINE(NULL, prospector_touch_debug_cb, NULL);
++
++#endif /* CONFIG_PROSPECTOR_TOUCH_DEBUG */
 diff --git a/boards/shields/prospector_adapter/src/widgets/battery_bar.c b/boards/shields/prospector_adapter/src/widgets/battery_bar.c
 index a43f213..50238bf 100644
 --- a/boards/shields/prospector_adapter/src/widgets/battery_bar.c
