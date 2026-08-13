@@ -11,7 +11,7 @@ index 15e1b9e..2e646d3 100644
  endif()
 \ No newline at end of file
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..99bee3c 100644
+index 7864c59..b8426cc 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
 @@ -6,6 +6,15 @@
@@ -91,7 +91,7 @@ index 7864c59..99bee3c 100644
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +84,52 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +84,60 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
@@ -124,17 +124,25 @@ index 7864c59..99bee3c 100644
 +    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 6, -18);
 +
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
-+    zmk_widget_wpm_status_init(&wpm_status_widget, screen);
-+    lv_obj_t *wpm_obj = zmk_widget_wpm_status_obj(&wpm_status_widget);
++    // ZMK's wpm widget re-aligns itself to LV_ALIGN_BOTTOM_RIGHT of its parent
++    // on every update (set_wpm_symbol() in wpm_status.c), which overrides any
++    // placement made here - the value jumped to the screen corner on the first
++    // keypress. Give it a box of its own, so that self-alignment is harmless
++    // and the box is what gets positioned.
++    lv_obj_t *wpm_box = lv_obj_create(screen);
++    lv_obj_remove_style_all(wpm_box);
++    lv_obj_set_size(wpm_box, 88, 40);
++    lv_obj_align(wpm_box, LV_ALIGN_TOP_RIGHT, -20, 58);
++
++    zmk_widget_wpm_status_init(&wpm_status_widget, wpm_box);
 +    // Symbols_Semibold_32 is really SF-Compact-Rounded-Semibold over 0x20-0x7F,
 +    // so it has proper digits. FRAC_Regular_48 was far too large here.
-+    style_text(wpm_obj, &Symbols_Semibold_32, 0xFFFFFF);
-+    lv_obj_align(wpm_obj, LV_ALIGN_TOP_RIGHT, -34, 66);
++    style_text(zmk_widget_wpm_status_obj(&wpm_status_widget), &Symbols_Semibold_32, 0xFFFFFF);
  
 +    lv_obj_t *wpm_caption = lv_label_create(screen);
 +    style_text(wpm_caption, &FoundryGridnikMedium_20, 0x808080);
 +    lv_label_set_text(wpm_caption, "WPM");
-+    lv_obj_align(wpm_caption, LV_ALIGN_TOP_RIGHT, -34, 104);
++    lv_obj_align(wpm_caption, LV_ALIGN_TOP_RIGHT, -20, 100);
 +#endif
 +
 +    /* -- modifiers, just above the battery strip ------------------------- */

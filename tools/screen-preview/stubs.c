@@ -32,12 +32,7 @@ int zmk_widget_output_status_init(struct zmk_widget_output_status *w, lv_obj_t *
 }
 lv_obj_t *zmk_widget_output_status_obj(struct zmk_widget_output_status *w) { return w->obj; }
 
-int zmk_widget_wpm_status_init(struct zmk_widget_wpm_status *w, lv_obj_t *parent) {
-    w->obj = lv_label_create(parent);
-    lv_label_set_text(w->obj, "62");
-    return 0;
-}
-lv_obj_t *zmk_widget_wpm_status_obj(struct zmk_widget_wpm_status *w) { return w->obj; }
+uint8_t zmk_wpm_get_state(void) { return 0; }
 
 int zmk_widget_modifier_indicator_init(struct zmk_widget_modifier_indicator *w,
                                        lv_obj_t *parent) {

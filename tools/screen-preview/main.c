@@ -18,6 +18,8 @@ struct battery_update_state { uint8_t source; uint8_t level; };
 struct connection_update_state { uint8_t source; bool connected; };
 extern void battery_bar_battery_update_cb(struct battery_update_state state);
 extern void battery_bar_connection_update_cb(struct connection_update_state state);
+struct wpm_status_state { uint8_t wpm; };
+extern void wpm_status_update_cb(struct wpm_status_state state);
 
 static uint8_t rgb[W * H * 3];
 
@@ -56,6 +58,10 @@ int main(int argc, char **argv) {
     battery_bar_connection_update_cb((struct connection_update_state){1, true});
     battery_bar_battery_update_cb((struct battery_update_state){0, 87});
     battery_bar_battery_update_cb((struct battery_update_state){1, 36});
+
+    /* The first keypress fires a WPM event - this is where the widget was
+       observed jumping to the bottom-right corner. */
+    wpm_status_update_cb((struct wpm_status_state){62});
 
     for (int i = 0; i < 80; i++) {
         fake_ms += 30;
