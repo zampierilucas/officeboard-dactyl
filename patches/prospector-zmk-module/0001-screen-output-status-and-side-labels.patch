@@ -237,10 +237,10 @@ index 7864c59..9af2a6d 100644
 -
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..f2db73c
+index 0000000..72b1f83
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,243 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -343,6 +343,15 @@ index 0000000..f2db73c
 +static void output_clicked(lv_event_t *e) {
 +    ARG_UNUSED(e);
 +
++    // Refuse to switch to BLE while the active profile is not connected.
++    // get_selected_transport() would silently fall back to USB anyway, so the
++    // button would sit there claiming BLE while every keystroke went to USB.
++    // Switching back to USB is always allowed.
++    if (zmk_endpoint_get_preferred_transport() == ZMK_TRANSPORT_USB &&
++        !zmk_ble_active_profile_is_connected()) {
++        return;
++    }
++
 +    zmk_endpoint_toggle_preferred_transport();
 +    refresh_state();
 +}
@@ -392,25 +401,26 @@ index 0000000..f2db73c
 +    lv_obj_t *title = lv_label_create(settings_screen);
 +    style_label(title, 0x808080);
 +    lv_label_set_text(title, "SETTINGS");
-+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 10, 6);
++    // Rounded panel corners clip anything tight against them, as on the status screen.
++    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 26, 10);
 +
 +    lv_obj_t *hint = lv_label_create(settings_screen);
 +    style_label(hint, 0x505050);
 +    lv_label_set_text(hint, "SWIPE UP");
-+    lv_obj_align(hint, LV_ALIGN_TOP_RIGHT, -10, 6);
++    lv_obj_align(hint, LV_ALIGN_TOP_RIGHT, -24, 10);
 +
 +    /* -- BLE profile ------------------------------------------------------ */
 +    lv_obj_t *profile_caption = lv_label_create(settings_screen);
 +    style_label(profile_caption, 0x808080);
 +    lv_label_set_text(profile_caption, "PROFILE");
-+    lv_obj_align(profile_caption, LV_ALIGN_TOP_LEFT, 10, 44);
++    lv_obj_align(profile_caption, LV_ALIGN_TOP_LEFT, 26, 48);
 +
 +    const int button_w = 52;
 +    const int gap = 8;
 +    for (int i = 0; i < SETTINGS_PROFILE_COUNT; i++) {
 +        lv_obj_t *btn = lv_button_create(settings_screen);
 +        lv_obj_set_size(btn, button_w, 40);
-+        lv_obj_align(btn, LV_ALIGN_TOP_LEFT, 10 + i * (button_w + gap), 70);
++        lv_obj_align(btn, LV_ALIGN_TOP_LEFT, 26 + i * (button_w + gap), 74);
 +        lv_obj_set_style_radius(btn, 6, LV_PART_MAIN);
 +        // Without a theme the base style leaves bg_opa transparent, so the
 +        // button body is simply never drawn and only its label shows.
@@ -429,11 +439,11 @@ index 0000000..f2db73c
 +    lv_obj_t *output_caption = lv_label_create(settings_screen);
 +    style_label(output_caption, 0x808080);
 +    lv_label_set_text(output_caption, "OUTPUT");
-+    lv_obj_align(output_caption, LV_ALIGN_TOP_LEFT, 10, 122);
++    lv_obj_align(output_caption, LV_ALIGN_TOP_LEFT, 26, 126);
 +
 +    lv_obj_t *output_btn = lv_button_create(settings_screen);
 +    lv_obj_set_size(output_btn, 90, 40);
-+    lv_obj_align(output_btn, LV_ALIGN_TOP_LEFT, 100, 116);
++    lv_obj_align(output_btn, LV_ALIGN_TOP_LEFT, 116, 120);
 +    lv_obj_set_style_radius(output_btn, 6, LV_PART_MAIN);
 +    lv_obj_set_style_bg_color(output_btn, lv_color_hex(0x303030), LV_PART_MAIN);
 +    lv_obj_set_style_bg_opa(output_btn, LV_OPA_COVER, LV_PART_MAIN);
@@ -448,11 +458,11 @@ index 0000000..f2db73c
 +    lv_obj_t *brightness_caption = lv_label_create(settings_screen);
 +    style_label(brightness_caption, 0x808080);
 +    lv_label_set_text(brightness_caption, "BRIGHT");
-+    lv_obj_align(brightness_caption, LV_ALIGN_TOP_LEFT, 10, 176);
++    lv_obj_align(brightness_caption, LV_ALIGN_TOP_LEFT, 26, 180);
 +
 +    lv_obj_t *slider = lv_slider_create(settings_screen);
-+    lv_obj_set_size(slider, 150, 14);
-+    lv_obj_align(slider, LV_ALIGN_TOP_LEFT, 100, 188);
++    lv_obj_set_size(slider, 138, 14);
++    lv_obj_align(slider, LV_ALIGN_TOP_LEFT, 116, 192);
 +    lv_slider_set_range(slider, 1, 100);
 +    lv_slider_set_value(slider, CONFIG_PROSPECTOR_FIXED_BRIGHTNESS, LV_ANIM_OFF);
 +    lv_obj_set_style_bg_color(slider, lv_color_hex(0x303030), LV_PART_MAIN);
