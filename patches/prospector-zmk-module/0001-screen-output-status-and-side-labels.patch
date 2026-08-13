@@ -1,8 +1,13 @@
 diff --git a/boards/shields/prospector_adapter/CMakeLists.txt b/boards/shields/prospector_adapter/CMakeLists.txt
-index 15e1b9e..2e646d3 100644
+index 15e1b9e..b9f05e4 100644
 --- a/boards/shields/prospector_adapter/CMakeLists.txt
 +++ b/boards/shields/prospector_adapter/CMakeLists.txt
-@@ -15,5 +15,6 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
+@@ -11,9 +11,11 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
+   zephyr_library_include_directories(include)
+   zephyr_library_sources(src/brightness.c)
+   zephyr_library_sources(src/custom_status_screen.c)
++  zephyr_library_sources(src/settings_screen.c)
+   zephyr_library_sources(src/display_rotate_init.c)
    zephyr_library_sources(src/widgets/layer_roller.c)
    zephyr_library_sources(src/widgets/battery_bar.c)
    zephyr_library_sources(src/widgets/modifier_indicator.c)
@@ -10,15 +15,41 @@ index 15e1b9e..2e646d3 100644
    zephyr_library_sources(${font_sources})
  endif()
 \ No newline at end of file
+diff --git a/boards/shields/prospector_adapter/src/brightness.c b/boards/shields/prospector_adapter/src/brightness.c
+index 1041d1e..3ac6986 100644
+--- a/boards/shields/prospector_adapter/src/brightness.c
++++ b/boards/shields/prospector_adapter/src/brightness.c
+@@ -11,6 +11,19 @@ LOG_MODULE_REGISTER(als, 4);
+ static const struct device *pwm_leds_dev = DEVICE_DT_GET_ONE(pwm_leds);
+ #define DISP_BL DT_NODE_CHILD_IDX(DT_NODELABEL(disp_bl))
+ 
++/* Runtime brightness control for the settings screen. The PWM device is private
++   to this file, so the setter lives here. With the ambient light sensor enabled
++   the sensor loop will override whatever is set here on its next sample. */
++int prospector_set_brightness(uint8_t percent) {
++    if (percent > 100) {
++        percent = 100;
++    }
++    if (percent < 1) {
++        percent = 1;
++    }
++    return led_set_brightness(pwm_leds_dev, DISP_BL, percent);
++}
++
+ #ifdef CONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR
+ 
+ static uint8_t current_brightness = 100;
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..b8426cc 100644
+index 7864c59..9b99713 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
-@@ -6,6 +6,15 @@
+@@ -5,7 +5,16 @@
+ 
  #include "widgets/layer_roller.h"
  #include "widgets/battery_bar.h"
- #include "widgets/modifier_indicator.h"
+-#include "widgets/modifier_indicator.h"
 +#include "widgets/link_status.h"
++#include "settings_screen.h"
 +
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
 +#include <zmk/display/widgets/output_status.h>
@@ -30,7 +61,7 @@ index 7864c59..b8426cc 100644
  
  #include <fonts.h>
  
-@@ -14,9 +23,60 @@
+@@ -14,9 +23,83 @@
  #include <zephyr/logging/log.h>
  LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  
@@ -55,7 +86,7 @@ index 7864c59..b8426cc 100644
 +
  static struct zmk_widget_layer_roller layer_roller_widget;
  static struct zmk_widget_battery_bar battery_bar_widget;
- static struct zmk_widget_modifier_indicator modifier_indicator_widget;
+-static struct zmk_widget_modifier_indicator modifier_indicator_widget;
 +static struct zmk_widget_link_status link_status_widget;
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
 +static struct zmk_widget_output_status output_status_widget;
@@ -88,10 +119,34 @@ index 7864c59..b8426cc 100644
 +
 +    lv_label_set_text(label, buf);
 +}
++
++/*
++ * Swipe down opens settings, swipe up returns. LVGL raises LV_EVENT_GESTURE on
++ * the object under the touch, so the handler sits on each screen root and both
++ * roots are made clickable - otherwise the press never lands on anything and no
++ * gesture is produced.
++ */
++static lv_obj_t *status_screen;
++
++static void status_gesture_cb(lv_event_t *e) {
++    ARG_UNUSED(e);
++
++    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_BOTTOM) {
++        lv_screen_load(prospector_settings_screen());
++    }
++}
++
++static void settings_gesture_cb(lv_event_t *e) {
++    ARG_UNUSED(e);
++
++    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP && status_screen != NULL) {
++        lv_screen_load(status_screen);
++    }
++}
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +84,60 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +107,64 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
@@ -122,7 +177,7 @@ index 7864c59..b8426cc 100644
 -    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 0, -20);
 +    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 150, 84);
 +    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 6, -18);
-+
+ 
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
 +    // ZMK's wpm widget re-aligns itself to LV_ALIGN_BOTTOM_RIGHT of its parent
 +    // on every update (set_wpm_symbol() in wpm_status.c), which overrides any
@@ -132,23 +187,18 @@ index 7864c59..b8426cc 100644
 +    lv_obj_t *wpm_box = lv_obj_create(screen);
 +    lv_obj_remove_style_all(wpm_box);
 +    lv_obj_set_size(wpm_box, 88, 40);
-+    lv_obj_align(wpm_box, LV_ALIGN_TOP_RIGHT, -20, 58);
++    lv_obj_align(wpm_box, LV_ALIGN_TOP_RIGHT, -20, 56);
 +
 +    zmk_widget_wpm_status_init(&wpm_status_widget, wpm_box);
 +    // Symbols_Semibold_32 is really SF-Compact-Rounded-Semibold over 0x20-0x7F,
 +    // so it has proper digits. FRAC_Regular_48 was far too large here.
 +    style_text(zmk_widget_wpm_status_obj(&wpm_status_widget), &Symbols_Semibold_32, 0xFFFFFF);
- 
++
 +    lv_obj_t *wpm_caption = lv_label_create(screen);
 +    style_text(wpm_caption, &FoundryGridnikMedium_20, 0x808080);
 +    lv_label_set_text(wpm_caption, "WPM");
-+    lv_obj_align(wpm_caption, LV_ALIGN_TOP_RIGHT, -20, 100);
++    lv_obj_align(wpm_caption, LV_ALIGN_TOP_RIGHT, -20, 98);
 +#endif
-+
-+    /* -- modifiers, just above the battery strip ------------------------- */
-+    zmk_widget_modifier_indicator_init(&modifier_indicator_widget, screen);
-+    lv_obj_align(zmk_widget_modifier_indicator_obj(&modifier_indicator_widget),
-+                 LV_ALIGN_BOTTOM_RIGHT, -8, -56);
 +
 +    /* -- battery strip, then the link line on the very bottom edge ------- */
 +    zmk_widget_battery_bar_init(&battery_bar_widget, screen);
@@ -157,10 +207,219 @@ index 7864c59..b8426cc 100644
 +
 +    zmk_widget_link_status_init(&link_status_widget, screen);
 +    lv_obj_align(zmk_widget_link_status_obj(&link_status_widget), LV_ALIGN_BOTTOM_MID, 0, -2);
++
++    lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_add_event_cb(screen, status_gesture_cb, LV_EVENT_GESTURE, NULL);
++
++    lv_obj_t *settings = prospector_settings_screen();
++    lv_obj_add_flag(settings, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_add_event_cb(settings, settings_gesture_cb, LV_EVENT_GESTURE, NULL);
++
++    status_screen = screen;
  
      return screen;
  }
 -
+diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
+new file mode 100644
+index 0000000..38b2871
+--- /dev/null
++++ b/boards/shields/prospector_adapter/src/settings_screen.c
+@@ -0,0 +1,176 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "settings_screen.h"
++
++#include <zephyr/kernel.h>
++
++#include <zmk/ble.h>
++#include <zmk/endpoints.h>
++
++#include <fonts.h>
++
++#include <zephyr/logging/log.h>
++LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
++
++/*
++ * Reached by swiping down on the status screen; swipe up to go back.
++ *
++ * Only settings that mean something at runtime are here. Things like display
++ * rotation and the ambient-light choice are compile-time Kconfig and cannot be
++ * changed from the panel, so they are deliberately absent rather than shown as
++ * controls that do nothing.
++ *
++ * Everything is upper case: FoundryGridnikMedium_20 is generated with
++ * --r 0x20-0x60 and has no lowercase glyphs.
++ */
++
++#define SETTINGS_PROFILE_COUNT ZMK_BLE_PROFILE_COUNT
++
++int prospector_set_brightness(uint8_t percent);
++
++static lv_obj_t *settings_screen;
++static lv_obj_t *profile_buttons[SETTINGS_PROFILE_COUNT];
++static lv_obj_t *output_label;
++
++static void style_label(lv_obj_t *obj, uint32_t color) {
++    // No LVGL theme is active (ZMK implies LV_CONF_MINIMAL), so colour and font
++    // have to be set explicitly or text renders black on black.
++    lv_obj_set_style_text_font(obj, &FoundryGridnikMedium_20, 0);
++    lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
++}
++
++static void refresh_state(void) {
++    int active = zmk_ble_active_profile_index();
++
++    for (int i = 0; i < SETTINGS_PROFILE_COUNT; i++) {
++        bool selected = (i == active);
++        lv_obj_set_style_bg_color(profile_buttons[i],
++                                  lv_color_hex(selected ? 0xF0F0F0 : 0x303030), LV_PART_MAIN);
++        lv_obj_t *label = lv_obj_get_child(profile_buttons[i], 0);
++        if (label != NULL) {
++            lv_obj_set_style_text_color(label, lv_color_hex(selected ? 0x000000 : 0xC0C0C0), 0);
++        }
++    }
++
++    if (output_label != NULL) {
++        lv_label_set_text(output_label,
++                          zmk_endpoint_get_preferred_transport() == ZMK_TRANSPORT_USB ? "USB"
++                                                                                      : "BLE");
++    }
++}
++
++static void profile_clicked(lv_event_t *e) {
++    int index = (int)(intptr_t)lv_event_get_user_data(e);
++
++    zmk_ble_prof_select((uint8_t)index);
++    refresh_state();
++}
++
++static void output_clicked(lv_event_t *e) {
++    ARG_UNUSED(e);
++
++    zmk_endpoint_toggle_preferred_transport();
++    refresh_state();
++}
++
++static void brightness_changed(lv_event_t *e) {
++    lv_obj_t *slider = lv_event_get_target(e);
++
++    prospector_set_brightness((uint8_t)lv_slider_get_value(slider));
++}
++
++lv_obj_t *prospector_settings_screen(void) {
++    if (settings_screen != NULL) {
++        refresh_state();
++        return settings_screen;
++    }
++
++    settings_screen = lv_obj_create(NULL);
++    lv_obj_set_style_bg_color(settings_screen, lv_color_hex(0x000000), LV_PART_MAIN);
++    lv_obj_set_style_bg_opa(settings_screen, 255, LV_PART_MAIN);
++    lv_obj_remove_flag(settings_screen, LV_OBJ_FLAG_SCROLLABLE);
++
++    lv_obj_t *title = lv_label_create(settings_screen);
++    style_label(title, 0x808080);
++    lv_label_set_text(title, "SETTINGS");
++    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 10, 6);
++
++    lv_obj_t *hint = lv_label_create(settings_screen);
++    style_label(hint, 0x505050);
++    lv_label_set_text(hint, "SWIPE UP");
++    lv_obj_align(hint, LV_ALIGN_TOP_RIGHT, -10, 6);
++
++    /* -- BLE profile ------------------------------------------------------ */
++    lv_obj_t *profile_caption = lv_label_create(settings_screen);
++    style_label(profile_caption, 0x808080);
++    lv_label_set_text(profile_caption, "PROFILE");
++    lv_obj_align(profile_caption, LV_ALIGN_TOP_LEFT, 10, 44);
++
++    const int button_w = 52;
++    const int gap = 8;
++    for (int i = 0; i < SETTINGS_PROFILE_COUNT; i++) {
++        lv_obj_t *btn = lv_button_create(settings_screen);
++        lv_obj_set_size(btn, button_w, 40);
++        lv_obj_align(btn, LV_ALIGN_TOP_LEFT, 10 + i * (button_w + gap), 70);
++        lv_obj_set_style_radius(btn, 6, LV_PART_MAIN);
++        // Without a theme the base style leaves bg_opa transparent, so the
++        // button body is simply never drawn and only its label shows.
++        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
++        lv_obj_add_event_cb(btn, profile_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
++
++        lv_obj_t *label = lv_label_create(btn);
++        style_label(label, 0xC0C0C0);
++        lv_label_set_text_fmt(label, "%d", i + 1);
++        lv_obj_center(label);
++
++        profile_buttons[i] = btn;
++    }
++
++    /* -- output ----------------------------------------------------------- */
++    lv_obj_t *output_caption = lv_label_create(settings_screen);
++    style_label(output_caption, 0x808080);
++    lv_label_set_text(output_caption, "OUTPUT");
++    lv_obj_align(output_caption, LV_ALIGN_TOP_LEFT, 10, 122);
++
++    lv_obj_t *output_btn = lv_button_create(settings_screen);
++    lv_obj_set_size(output_btn, 90, 40);
++    lv_obj_align(output_btn, LV_ALIGN_TOP_LEFT, 100, 116);
++    lv_obj_set_style_radius(output_btn, 6, LV_PART_MAIN);
++    lv_obj_set_style_bg_color(output_btn, lv_color_hex(0x303030), LV_PART_MAIN);
++    lv_obj_set_style_bg_opa(output_btn, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_add_event_cb(output_btn, output_clicked, LV_EVENT_CLICKED, NULL);
++
++    output_label = lv_label_create(output_btn);
++    style_label(output_label, 0xF0F0F0);
++    lv_label_set_text(output_label, "USB");
++    lv_obj_center(output_label);
++
++    /* -- brightness ------------------------------------------------------- */
++    lv_obj_t *brightness_caption = lv_label_create(settings_screen);
++    style_label(brightness_caption, 0x808080);
++    lv_label_set_text(brightness_caption, "BRIGHT");
++    lv_obj_align(brightness_caption, LV_ALIGN_TOP_LEFT, 10, 176);
++
++    lv_obj_t *slider = lv_slider_create(settings_screen);
++    lv_obj_set_size(slider, 150, 14);
++    lv_obj_align(slider, LV_ALIGN_TOP_LEFT, 100, 188);
++    lv_slider_set_range(slider, 1, 100);
++    lv_slider_set_value(slider, CONFIG_PROSPECTOR_FIXED_BRIGHTNESS, LV_ANIM_OFF);
++    lv_obj_set_style_bg_color(slider, lv_color_hex(0x303030), LV_PART_MAIN);
++    lv_obj_set_style_bg_color(slider, lv_color_hex(0xF0F0F0), LV_PART_INDICATOR);
++    lv_obj_set_style_bg_color(slider, lv_color_hex(0xFFFFFF), LV_PART_KNOB);
++    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR);
++    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_KNOB);
++    lv_obj_set_style_radius(slider, 7, LV_PART_MAIN);
++    lv_obj_set_style_radius(slider, 7, LV_PART_INDICATOR);
++    lv_obj_add_event_cb(slider, brightness_changed, LV_EVENT_VALUE_CHANGED, NULL);
++
++    refresh_state();
++
++    return settings_screen;
++}
+diff --git a/boards/shields/prospector_adapter/src/settings_screen.h b/boards/shields/prospector_adapter/src/settings_screen.h
+new file mode 100644
+index 0000000..52af6d2
+--- /dev/null
++++ b/boards/shields/prospector_adapter/src/settings_screen.h
+@@ -0,0 +1,12 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#pragma once
++
++#include <lvgl.h>
++
++/* Builds the settings screen. Created lazily on first swipe and then reused. */
++lv_obj_t *prospector_settings_screen(void);
 diff --git a/boards/shields/prospector_adapter/src/widgets/battery_bar.c b/boards/shields/prospector_adapter/src/widgets/battery_bar.c
 index a43f213..50238bf 100644
 --- a/boards/shields/prospector_adapter/src/widgets/battery_bar.c

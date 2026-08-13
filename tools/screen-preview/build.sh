@@ -37,6 +37,7 @@ SRCS=(
   "$HERE/main.c"
   "$HERE/stubs.c"
   "$SHIELD/src/custom_status_screen.c"
+  "$SHIELD/src/settings_screen.c"
   "$SHIELD/src/widgets/layer_roller.c"
   "$SHIELD/src/widgets/battery_bar.c"
   "$ROOT/.zmk-workspace/zmk/app/src/display/widgets/wpm_status.c"

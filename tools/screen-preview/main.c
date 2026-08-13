@@ -5,11 +5,13 @@
 #include <string.h>
 #include <time.h>
 #include <stdbool.h>
+#include <stdlib.h>
 
 #define W 280
 #define H 240
 
 extern lv_obj_t *zmk_display_status_screen(void);
+extern lv_obj_t *prospector_settings_screen(void);
 
 /* Mirrors of battery_bar.c's file-local state structs, so the preview can push
    representative values through the real update paths. Keep in step with that
@@ -52,7 +54,9 @@ int main(int argc, char **argv) {
     lv_display_set_flush_cb(disp, flush_cb);
     lv_display_set_buffers(disp, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_FULL);
 
-    lv_screen_load(zmk_display_status_screen());
+    lv_obj_t *status = zmk_display_status_screen();
+    const char *which = getenv("PREVIEW_SCREEN");
+    lv_screen_load((which && !strcmp(which, "settings")) ? prospector_settings_screen() : status);
 
     battery_bar_connection_update_cb((struct connection_update_state){0, true});
     battery_bar_connection_update_cb((struct connection_update_state){1, true});

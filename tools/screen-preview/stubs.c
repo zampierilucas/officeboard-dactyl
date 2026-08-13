@@ -7,6 +7,8 @@
 #include <lvgl.h>
 #include <zephyr/kernel.h>
 #include <zmk/keymap.h>
+#include <zmk/ble.h>
+#include <zmk/endpoints.h>
 #include "widgets/modifier_indicator.h"
 #include "widgets/link_status.h"
 #include <zmk/display/widgets/output_status.h>
@@ -14,6 +16,12 @@
 #include <fonts.h>
 
 struct k_work_q *zmk_display_work_q(void) { return NULL; }
+
+int prospector_set_brightness(uint8_t p) { (void)p; return 0; }
+int zmk_ble_prof_select(uint8_t i) { (void)i; return 0; }
+int zmk_ble_active_profile_index(void) { return 1; }
+int zmk_endpoint_toggle_preferred_transport(void) { return 0; }
+enum zmk_transport zmk_endpoint_get_preferred_transport(void) { return ZMK_TRANSPORT_USB; }
 
 static const char *const layer_names[] = {"Base", "Dvorak", "Steno",
                                           "Right", "Left", "Adjust"};
@@ -39,7 +47,7 @@ int zmk_widget_modifier_indicator_init(struct zmk_widget_modifier_indicator *w,
     w->obj = lv_label_create(parent);
     lv_obj_set_style_text_font(w->obj, &Symbols_Semibold_32, 0);
     lv_obj_set_style_text_color(w->obj, lv_color_hex(0xFFFFFF), 0);
-    lv_label_set_text(w->obj, "CSA");
+    lv_label_set_text(w->obj, "WXYZ");
     return 0;
 }
 lv_obj_t *zmk_widget_modifier_indicator_obj(struct zmk_widget_modifier_indicator *w) {
