@@ -38,7 +38,7 @@ include:
   # The beekeeb build has no ambient light sensor, so brightness is fixed.
   - board: xiao_ble//zmk
     shield: dactyl_manuform_5x6_dongle prospector_adapter
-    cmake-args: -DCONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR=n -DCONFIG_PROSPECTOR_FIXED_BRIGHTNESS=80 -DCONFIG_ZMK_WIDGET_OUTPUT_STATUS=y -DCONFIG_LV_DEF_REFR_PERIOD=16 -DCONFIG_ZMK_DISPLAY_TICK_PERIOD_MS=8 -DCONFIG_ZMK_WIDGET_WPM_STATUS=y
+    cmake-args: -DCONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR=n -DCONFIG_PROSPECTOR_FIXED_BRIGHTNESS=80 -DCONFIG_ZMK_WIDGET_OUTPUT_STATUS=y -DCONFIG_LV_DEF_REFR_PERIOD=16 -DCONFIG_ZMK_DISPLAY_TICK_PERIOD_MS=8 -DCONFIG_ZMK_WIDGET_WPM_STATUS=y -DCONFIG_BT_CTLR_CONN_RSSI=y
     artifact-name: dactyl_manuform_5x6_dongle_prospector
 
   # Same dongle with USB logging, for debugging endpoint/profile switching.
@@ -46,7 +46,7 @@ include:
   - board: xiao_ble//zmk
     shield: dactyl_manuform_5x6_dongle prospector_adapter
     snippet: zmk-usb-logging
-    cmake-args: -DCONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR=n -DCONFIG_PROSPECTOR_FIXED_BRIGHTNESS=80 -DCONFIG_ZMK_WIDGET_OUTPUT_STATUS=y -DCONFIG_LV_DEF_REFR_PERIOD=16 -DCONFIG_ZMK_DISPLAY_TICK_PERIOD_MS=8 -DCONFIG_ZMK_WIDGET_WPM_STATUS=y -DCONFIG_ZMK_LOG_LEVEL_DBG=y
+    cmake-args: -DCONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR=n -DCONFIG_PROSPECTOR_FIXED_BRIGHTNESS=80 -DCONFIG_ZMK_WIDGET_OUTPUT_STATUS=y -DCONFIG_LV_DEF_REFR_PERIOD=16 -DCONFIG_ZMK_DISPLAY_TICK_PERIOD_MS=8 -DCONFIG_ZMK_WIDGET_WPM_STATUS=y -DCONFIG_BT_CTLR_CONN_RSSI=y -DCONFIG_ZMK_LOG_LEVEL_DBG=y
     artifact-name: dactyl_manuform_5x6_dongle_prospector_logging
 
   # ============================================================================

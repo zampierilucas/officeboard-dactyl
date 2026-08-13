@@ -264,7 +264,13 @@ sync_extra_modules() {
         # by a previous build.
         local patch_dir="${WORKSPACE_DIR}/patches/${name}"
         if compgen -G "$patch_dir/*.patch" >/dev/null; then
+            # Full reset, in this order. checkout alone only restores tracked
+            # files, and clean skips anything staged - so files a patch adds,
+            # which get staged when the patch is regenerated with `git add -N`,
+            # would survive and make the next apply fail on "already exists".
+            git -C "$dest" reset -q
             git -C "$dest" checkout -- .
+            git -C "$dest" clean -fdq
             local patch
             for patch in "$patch_dir"/*.patch; do
                 if git -C "$dest" apply "$patch"; then

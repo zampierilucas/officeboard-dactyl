@@ -1,11 +1,25 @@
+diff --git a/boards/shields/prospector_adapter/CMakeLists.txt b/boards/shields/prospector_adapter/CMakeLists.txt
+index 15e1b9e..2e646d3 100644
+--- a/boards/shields/prospector_adapter/CMakeLists.txt
++++ b/boards/shields/prospector_adapter/CMakeLists.txt
+@@ -15,5 +15,6 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
+   zephyr_library_sources(src/widgets/layer_roller.c)
+   zephyr_library_sources(src/widgets/battery_bar.c)
+   zephyr_library_sources(src/widgets/modifier_indicator.c)
++  zephyr_library_sources(src/widgets/link_status.c)
+   zephyr_library_sources(${font_sources})
+ endif()
+\ No newline at end of file
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..3013e19 100644
+index 7864c59..99bee3c 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
-@@ -7,6 +7,14 @@
+@@ -6,6 +6,15 @@
+ #include "widgets/layer_roller.h"
  #include "widgets/battery_bar.h"
  #include "widgets/modifier_indicator.h"
- 
++#include "widgets/link_status.h"
++
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
 +#include <zmk/display/widgets/output_status.h>
 +#endif
@@ -13,11 +27,10 @@ index 7864c59..3013e19 100644
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
 +#include <zmk/display/widgets/wpm_status.h>
 +#endif
-+
+ 
  #include <fonts.h>
  
- #include <zmk/keymap.h>
-@@ -14,9 +22,59 @@
+@@ -14,9 +23,60 @@
  #include <zephyr/logging/log.h>
  LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  
@@ -43,6 +56,7 @@ index 7864c59..3013e19 100644
  static struct zmk_widget_layer_roller layer_roller_widget;
  static struct zmk_widget_battery_bar battery_bar_widget;
  static struct zmk_widget_modifier_indicator modifier_indicator_widget;
++static struct zmk_widget_link_status link_status_widget;
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
 +static struct zmk_widget_output_status output_status_widget;
 +#endif
@@ -77,16 +91,22 @@ index 7864c59..3013e19 100644
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +82,47 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +84,52 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
+-    zmk_widget_modifier_indicator_init(&modifier_indicator_widget, screen);
+-    lv_obj_align(zmk_widget_modifier_indicator_obj(&modifier_indicator_widget), LV_ALIGN_BOTTOM_RIGHT, -8, -56);
 +    /* -- title bar ------------------------------------------------------- */
 +    lv_obj_t *keyboard_name = lv_label_create(screen);
 +    style_text(keyboard_name, &FoundryGridnikMedium_20, 0x808080);
 +    set_text_upper(keyboard_name, CONFIG_ZMK_KEYBOARD_NAME);
 +    lv_obj_align(keyboard_name, LV_ALIGN_TOP_LEFT, 10, 6);
-+
+ 
+-    zmk_widget_battery_bar_init(&battery_bar_widget, screen);
+-    // lv_obj_set_width(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100));
+-    lv_obj_set_size(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100), 48);
+-    lv_obj_align(zmk_widget_battery_bar_obj(&battery_bar_widget), LV_ALIGN_BOTTOM_MID, 0, 0);
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_OUTPUT_STATUS)
 +    // Keeps LV_FONT_DEFAULT: the endpoint icons are LV_SYMBOL_* glyphs, which
 +    // live in Montserrat, not in this module's custom fonts.
@@ -95,41 +115,41 @@ index 7864c59..3013e19 100644
 +    style_text(output_status_obj, NULL, 0xFFFFFF);
 +    lv_obj_align(output_status_obj, LV_ALIGN_TOP_RIGHT, -10, 6);
 +#endif
-+
+ 
 +    /* -- main row: layer on the left, typing speed on the right ---------- */
-+    zmk_widget_layer_roller_init(&layer_roller_widget, screen);
-+    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 150, 130);
-+    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 4, -14);
+     zmk_widget_layer_roller_init(&layer_roller_widget, screen);
+-    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 224, 140);
+-    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 0, -20);
++    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 150, 84);
++    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 6, -18);
 +
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
 +    zmk_widget_wpm_status_init(&wpm_status_widget, screen);
 +    lv_obj_t *wpm_obj = zmk_widget_wpm_status_obj(&wpm_status_widget);
-+    style_text(wpm_obj, &FRAC_Regular_48, 0xFFFFFF);
-+    lv_obj_align(wpm_obj, LV_ALIGN_TOP_RIGHT, -32, 60);
-+
++    // Symbols_Semibold_32 is really SF-Compact-Rounded-Semibold over 0x20-0x7F,
++    // so it has proper digits. FRAC_Regular_48 was far too large here.
++    style_text(wpm_obj, &Symbols_Semibold_32, 0xFFFFFF);
++    lv_obj_align(wpm_obj, LV_ALIGN_TOP_RIGHT, -34, 66);
+ 
 +    lv_obj_t *wpm_caption = lv_label_create(screen);
 +    style_text(wpm_caption, &FoundryGridnikMedium_20, 0x808080);
 +    lv_label_set_text(wpm_caption, "WPM");
-+    lv_obj_align(wpm_caption, LV_ALIGN_TOP_RIGHT, -32, 114);
++    lv_obj_align(wpm_caption, LV_ALIGN_TOP_RIGHT, -34, 104);
 +#endif
 +
 +    /* -- modifiers, just above the battery strip ------------------------- */
-     zmk_widget_modifier_indicator_init(&modifier_indicator_widget, screen);
--    lv_obj_align(zmk_widget_modifier_indicator_obj(&modifier_indicator_widget), LV_ALIGN_BOTTOM_RIGHT, -8, -56);
++    zmk_widget_modifier_indicator_init(&modifier_indicator_widget, screen);
 +    lv_obj_align(zmk_widget_modifier_indicator_obj(&modifier_indicator_widget),
 +                 LV_ALIGN_BOTTOM_RIGHT, -8, -56);
++
++    /* -- battery strip, then the link line on the very bottom edge ------- */
++    zmk_widget_battery_bar_init(&battery_bar_widget, screen);
++    lv_obj_set_size(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100), 44);
++    lv_obj_align(zmk_widget_battery_bar_obj(&battery_bar_widget), LV_ALIGN_BOTTOM_MID, 0, -22);
++
++    zmk_widget_link_status_init(&link_status_widget, screen);
++    lv_obj_align(zmk_widget_link_status_obj(&link_status_widget), LV_ALIGN_BOTTOM_MID, 0, -2);
  
-+    /* -- battery strip along the bottom edge ----------------------------- */
-     zmk_widget_battery_bar_init(&battery_bar_widget, screen);
--    // lv_obj_set_width(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100));
-     lv_obj_set_size(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100), 48);
-     lv_obj_align(zmk_widget_battery_bar_obj(&battery_bar_widget), LV_ALIGN_BOTTOM_MID, 0, 0);
- 
--    zmk_widget_layer_roller_init(&layer_roller_widget, screen);
--    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 224, 140);
--    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 0, -20);
--
--
      return screen;
  }
 -
@@ -208,3 +228,251 @@ index a43f213..50238bf 100644
          lv_obj_set_style_opa(nc_num, 255, 0);
      }
  
+diff --git a/boards/shields/prospector_adapter/src/widgets/link_status.c b/boards/shields/prospector_adapter/src/widgets/link_status.c
+new file mode 100644
+index 0000000..54c2e38
+--- /dev/null
++++ b/boards/shields/prospector_adapter/src/widgets/link_status.c
+@@ -0,0 +1,169 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "link_status.h"
++
++#include <zephyr/kernel.h>
++#include <zephyr/bluetooth/bluetooth.h>
++#include <zephyr/bluetooth/conn.h>
++#include <zephyr/bluetooth/hci.h>
++#include <zephyr/bluetooth/hci_types.h>
++#include <zephyr/sys/byteorder.h>
++
++#include <zmk/display.h>
++#include <zmk/ble.h>
++#include <zmk/prospector_link.h>
++
++#include <fonts.h>
++
++#include <zephyr/logging/log.h>
++LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
++
++/*
++ * Link quality for each split half: received signal strength, and how often the
++ * central and that half actually talk.
++ *
++ * The rate shown is the negotiated *connection interval*, not the packet rate.
++ * A dongle is a BLE central with real connections, so unlike a passive scanner
++ * there are no advertisements arriving to count. The interval is the meaningful
++ * equivalent - it is what the aggressive BT_PERIPHERAL_PREF_*_INT tuning in
++ * dactyl_manuform_5x6_dongle.conf is trying to hold.
++ */
++
++#define LINK_POLL_INTERVAL K_SECONDS(1)
++
++// Every font in this module is generated with an ASCII-only range and
++// FoundryGridnikMedium_20 stops at 0x60, so the text here stays upper case.
++#define LINK_TEXT_NO_LINK "NO LINK"
++
++static sys_slist_t widgets = SYS_SLIST_STATIC_INIT(&widgets);
++static struct k_work_delayable link_poll_work;
++
++// Reads RSSI for a live connection. bt_conn_get_info() does not carry it, so it
++// takes an HCI Read RSSI round trip; this follows Zephyr's own hci_pwr_ctrl
++// sample. Requires CONFIG_BT_CTLR_CONN_RSSI on the built-in controller.
++static int read_conn_rssi(struct bt_conn *conn, int8_t *rssi) {
++    struct net_buf *buf, *rsp = NULL;
++    struct bt_hci_cp_read_rssi *cp;
++    struct bt_hci_rp_read_rssi *rp;
++    uint16_t handle;
++    int err;
++
++    err = bt_hci_get_conn_handle(conn, &handle);
++    if (err < 0) {
++        return err;
++    }
++
++    buf = bt_hci_cmd_create(BT_HCI_OP_READ_RSSI, sizeof(*cp));
++    if (buf == NULL) {
++        return -ENOBUFS;
++    }
++
++    cp = net_buf_add(buf, sizeof(*cp));
++    cp->handle = sys_cpu_to_le16(handle);
++
++    err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_RSSI, buf, &rsp);
++    if (err < 0) {
++        return err;
++    }
++
++    rp = (void *)rsp->data;
++    err = rp->status ? -EIO : 0;
++    if (err == 0) {
++        *rssi = rp->rssi;
++    }
++
++    net_buf_unref(rsp);
++
++    return err;
++}
++
++// Connection interval is in 1.25ms units, so Hz = 1000 / (interval * 1.25).
++static uint16_t conn_interval_hz(const struct bt_conn *conn) {
++    struct bt_conn_info info;
++
++    if (bt_conn_get_info(conn, &info) < 0 || info.le.interval == 0) {
++        return 0;
++    }
++
++    return (uint16_t)(800U / info.le.interval);
++}
++
++static void render(lv_obj_t *label) {
++    char text[48] = {};
++    size_t used = 0;
++    uint16_t hz = 0;
++    bool any = false;
++
++    for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
++        struct bt_conn *conn = prospector_peripheral_conn(i);
++        int8_t rssi = 0;
++
++        if (conn == NULL) {
++            continue;
++        }
++
++        any = true;
++
++        if (hz == 0) {
++            hz = conn_interval_hz(conn);
++        }
++
++        if (read_conn_rssi(conn, &rssi) < 0) {
++            continue;
++        }
++
++        used += snprintk(text + used, sizeof(text) - used, "%s%d ",
++                         ZMK_SPLIT_BLE_PERIPHERAL_COUNT == 2 ? (i == 0 ? "L " : "R ") : "", rssi);
++
++        if (used >= sizeof(text)) {
++            break;
++        }
++    }
++
++    if (!any) {
++        lv_label_set_text(label, LINK_TEXT_NO_LINK);
++        return;
++    }
++
++    if (hz > 0 && used < sizeof(text)) {
++        snprintk(text + used, sizeof(text) - used, " %uHZ", hz);
++    }
++
++    lv_label_set_text(label, text);
++}
++
++// Runs on ZMK's display work queue, which is the same queue that drives
++// lv_task_handler(), so touching LVGL objects from here is serialised with
++// rendering. The HCI round trip blocks for a moment, which is why this polls
++// once a second rather than on every event.
++static void link_poll_work_cb(struct k_work *work) {
++    struct zmk_widget_link_status *widget;
++
++    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) { render(widget->obj); }
++
++    k_work_schedule_for_queue(zmk_display_work_q(), &link_poll_work, LINK_POLL_INTERVAL);
++}
++
++int zmk_widget_link_status_init(struct zmk_widget_link_status *widget, lv_obj_t *parent) {
++    widget->obj = lv_label_create(parent);
++    lv_obj_set_style_text_font(widget->obj, &FoundryGridnikMedium_20, 0);
++    lv_obj_set_style_text_color(widget->obj, lv_color_hex(0x606060), 0);
++    lv_label_set_text(widget->obj, LINK_TEXT_NO_LINK);
++
++    sys_slist_append(&widgets, &widget->node);
++
++    static bool started;
++    if (!started) {
++        started = true;
++        k_work_init_delayable(&link_poll_work, link_poll_work_cb);
++        k_work_schedule_for_queue(zmk_display_work_q(), &link_poll_work, LINK_POLL_INTERVAL);
++    }
++
++    return 0;
++}
++
++lv_obj_t *zmk_widget_link_status_obj(struct zmk_widget_link_status *widget) { return widget->obj; }
+diff --git a/boards/shields/prospector_adapter/src/widgets/link_status.h b/boards/shields/prospector_adapter/src/widgets/link_status.h
+new file mode 100644
+index 0000000..7e2a4cf
+--- /dev/null
++++ b/boards/shields/prospector_adapter/src/widgets/link_status.h
+@@ -0,0 +1,18 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#pragma once
++
++#include <lvgl.h>
++#include <zephyr/kernel.h>
++
++struct zmk_widget_link_status {
++    sys_snode_t node;
++    lv_obj_t *obj;
++};
++
++int zmk_widget_link_status_init(struct zmk_widget_link_status *widget, lv_obj_t *parent);
++lv_obj_t *zmk_widget_link_status_obj(struct zmk_widget_link_status *widget);
+diff --git a/include/zmk/prospector_link.h b/include/zmk/prospector_link.h
+new file mode 100644
+index 0000000..575cfb4
+--- /dev/null
++++ b/include/zmk/prospector_link.h
+@@ -0,0 +1,20 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#pragma once
++
++#include <zephyr/bluetooth/conn.h>
++
++/**
++ * Connection currently occupying a split peripheral slot, or NULL when the slot
++ * is open. Slot indices match the `source`/`slot` values carried by
++ * zmk_peripheral_battery_state_changed and zmk_split_central_status_changed, so
++ * widgets can line link quality up with the matching battery column.
++ *
++ * The returned connection is owned by the observer and is not reference
++ * counted here - use it only from the calling context, do not store it.
++ */
++struct bt_conn *prospector_peripheral_conn(int index);
+diff --git a/src/split/bluetooth/central_status_changed_observer.c b/src/split/bluetooth/central_status_changed_observer.c
+index b277a21..c7c4385 100644
+--- a/src/split/bluetooth/central_status_changed_observer.c
++++ b/src/split/bluetooth/central_status_changed_observer.c
+@@ -33,6 +33,18 @@ struct psptr_peripheral_slot {
+ 
+ static struct psptr_peripheral_slot peripherals[ZMK_SPLIT_BLE_PERIPHERAL_COUNT];
+ 
++struct bt_conn *prospector_peripheral_conn(int index) {
++    if (index < 0 || index >= ZMK_SPLIT_BLE_PERIPHERAL_COUNT) {
++        return NULL;
++    }
++
++    if (peripherals[index].state != PERIPHERAL_SLOT_STATE_CONNECTED) {
++        return NULL;
++    }
++
++    return peripherals[index].conn;
++}
++
+ static int psptr_peripheral_slot_index_for_conn(struct bt_conn *conn) {
+     for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
+         if (peripherals[i].conn == conn) {
