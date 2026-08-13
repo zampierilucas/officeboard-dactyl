@@ -17,12 +17,14 @@ index 945e626..f153952 100644
 +      inversion. Use with a USB-logging build to derive the correct axis
 +      mapping from measurements instead of guessing.
 diff --git a/boards/shields/prospector_adapter/CMakeLists.txt b/boards/shields/prospector_adapter/CMakeLists.txt
-index 15e1b9e..06502af 100644
+index 15e1b9e..78e9c8a 100644
 --- a/boards/shields/prospector_adapter/CMakeLists.txt
 +++ b/boards/shields/prospector_adapter/CMakeLists.txt
-@@ -11,9 +11,13 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
+@@ -10,10 +10,15 @@ if(CONFIG_SHIELD_PROSPECTOR_ADAPTER)
+   zephyr_library_include_directories(${ZEPHYR_CURRENT_CMAKE_DIR}/include)
    zephyr_library_include_directories(include)
    zephyr_library_sources(src/brightness.c)
++  zephyr_library_sources(src/display_settings.c)
    zephyr_library_sources(src/custom_status_screen.c)
 +  zephyr_library_sources(src/settings_screen.c)
 +  zephyr_library_sources(src/touch_debug.c)
@@ -35,6 +37,35 @@ index 15e1b9e..06502af 100644
    zephyr_library_sources(${font_sources})
  endif()
 \ No newline at end of file
+diff --git a/boards/shields/prospector_adapter/include/display_settings.h b/boards/shields/prospector_adapter/include/display_settings.h
+new file mode 100644
+index 0000000..07be9cb
+--- /dev/null
++++ b/boards/shields/prospector_adapter/include/display_settings.h
+@@ -0,0 +1,23 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#pragma once
++
++#include <stdint.h>
++
++/*
++ * Display settings that survive a reboot.
++ *
++ * Values are held in the Zephyr settings store under the "prospector/display"
++ * subtree, one key per value, and restored by settings_load() in main() before
++ * any screen is built. The setters apply immediately and schedule a debounced
++ * flash write; the getters return the live value, which is the restored one
++ * from the moment settings_load() has run.
++ */
++
++/* Backlight, 1..100 percent. Out-of-range input is clamped. */
++uint8_t prospector_display_get_brightness(void);
++int prospector_display_set_brightness(uint8_t percent);
 diff --git a/boards/shields/prospector_adapter/src/brightness.c b/boards/shields/prospector_adapter/src/brightness.c
 index 1041d1e..3ac6986 100644
 --- a/boards/shields/prospector_adapter/src/brightness.c
@@ -237,12 +268,226 @@ index 7864c59..9edc8a1 100644
      return screen;
  }
 -
+diff --git a/boards/shields/prospector_adapter/src/display_settings.c b/boards/shields/prospector_adapter/src/display_settings.c
+new file mode 100644
+index 0000000..04cddf1
+--- /dev/null
++++ b/boards/shields/prospector_adapter/src/display_settings.c
+@@ -0,0 +1,208 @@
++/*
++ * Copyright (c) 2025 The ZMK Contributors
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "display_settings.h"
++
++#include <zephyr/kernel.h>
++#include <zephyr/settings/settings.h>
++#include <zephyr/sys/atomic.h>
++#include <zephyr/sys/util.h>
++
++#include <zephyr/logging/log.h>
++LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
++
++/* Raw PWM setter. brightness.c owns the pwm_leds device, so the poke lives
++   there and only the declaration is repeated here. */
++int prospector_set_brightness(uint8_t percent);
++
++/*
++ * Persistence for the runtime display settings the touch panel exposes.
++ *
++ *   subtree   prospector/display
++ *   keys      prospector/display/brightness    uint8_t, 1..100
++ *
++ * One key per value, not one packed struct. A struct makes every added field a
++ * record-length change, and a load callback that accepts only its own sizeof()
++ * rejects the shorter record already in flash - so the first boot after adding
++ * a field silently resets every setting to its default on every unit in the
++ * field. With a key per value, adding a setting (an idle-dim level, say) is a
++ * new static uint8_t plus one row in settings_table[]: old records keep
++ * loading, and a key written by a newer firmware that this build does not know
++ * about is ignored rather than misparsed.
++ *
++ * Every value is a uint8_t, which keeps each record one byte and sidesteps
++ * padding and endianness entirely.
++ */
++
++#define DISPLAY_SETTINGS_SUBTREE "prospector/display"
++#define DISPLAY_SETTING_KEY(_leaf) DISPLAY_SETTINGS_SUBTREE "/" _leaf
++
++/*
++ * Fallback when nothing is stored. Without the ambient light sensor this is the
++ * value init_fixed_brightness() already applied at boot, so an empty settings
++ * store leaves the display exactly where it was before this file existed. With
++ * the sensor enabled CONFIG_PROSPECTOR_FIXED_BRIGHTNESS does not exist, and the
++ * sensor loop overrides whatever is set here on its next sample anyway.
++ */
++#if IS_ENABLED(CONFIG_PROSPECTOR_USE_AMBIENT_LIGHT_SENSOR)
++#define BRIGHTNESS_DEFAULT 100
++#else
++#define BRIGHTNESS_DEFAULT CONFIG_PROSPECTOR_FIXED_BRIGHTNESS
++#endif
++
++#define BRIGHTNESS_MIN 1
++#define BRIGHTNESS_MAX 100
++
++enum display_setting_id {
++    DISPLAY_SETTING_BRIGHTNESS = 0,
++    DISPLAY_SETTING_COUNT,
++};
++
++static uint8_t brightness = BRIGHTNESS_DEFAULT;
++
++#if IS_ENABLED(CONFIG_SETTINGS)
++
++static void apply_brightness(void) { prospector_set_brightness(brightness); }
++
++struct display_setting {
++    /* Name inside the subtree, matched by the load callback. */
++    const char *leaf;
++    /* Full key, handed to settings_save_one(). */
++    const char *key;
++    /* Live value, restored in place. */
++    uint8_t *value;
++    uint8_t min;
++    uint8_t max;
++    /* Pushes the value at the hardware once it has been restored. */
++    void (*apply)(void);
++};
++
++#define DISPLAY_SETTING(_leaf, _var, _min, _max, _apply)                                           \
++    {                                                                                              \
++        .leaf = _leaf, .key = DISPLAY_SETTING_KEY(_leaf), .value = &(_var), .min = (_min),         \
++        .max = (_max), .apply = (_apply)                                                           \
++    }
++
++static const struct display_setting settings_table[] = {
++    [DISPLAY_SETTING_BRIGHTNESS] =
++        DISPLAY_SETTING("brightness", brightness, BRIGHTNESS_MIN, BRIGHTNESS_MAX, apply_brightness),
++    /* New settings go here. No migration, no version byte. */
++};
++
++BUILD_ASSERT(ARRAY_SIZE(settings_table) == DISPLAY_SETTING_COUNT,
++             "every display_setting_id needs a settings_table row");
++BUILD_ASSERT(DISPLAY_SETTING_COUNT <= 32, "settings_dirty is a 32 bit mask");
++
++/*
++ * One bit per settings_table[] row. Set from whichever thread changed the value
++ * (the LVGL display work queue, for the slider) and cleared by the save work on
++ * the system work queue, hence atomic.
++ */
++static atomic_t settings_dirty;
++
++static void display_settings_save_work_cb(struct k_work *work) {
++    ARG_UNUSED(work);
++
++    atomic_val_t dirty = atomic_clear(&settings_dirty);
++
++    for (size_t i = 0; i < ARRAY_SIZE(settings_table); i++) {
++        if ((dirty & BIT(i)) == 0) {
++            continue;
++        }
++
++        int rc = settings_save_one(settings_table[i].key, settings_table[i].value, sizeof(uint8_t));
++        if (rc < 0) {
++            LOG_ERR("Failed to save %s (%d)", settings_table[i].key, rc);
++            /* Leave it dirty so the next change flushes it along. */
++            atomic_or(&settings_dirty, BIT(i));
++        }
++    }
++}
++
++static K_WORK_DELAYABLE_DEFINE(display_settings_save_work, display_settings_save_work_cb);
++
++static int display_settings_schedule_save(enum display_setting_id id) {
++    atomic_or(&settings_dirty, BIT(id));
++
++    /*
++     * k_work_reschedule() restarts the timer, which is the entire point. The
++     * LVGL slider emits LV_EVENT_VALUE_CHANGED on every pixel of drag, so one
++     * sweep across the 150 px track is on the order of a hundred calls. Each
++     * only pushes the deadline out; the single flash write lands
++     * CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE ms after the finger lifts.
++     */
++    int ret =
++        k_work_reschedule(&display_settings_save_work, K_MSEC(CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE));
++    return MIN(ret, 0);
++}
++
++static int display_settings_set(const char *name, size_t len, settings_read_cb read_cb,
++                                void *cb_arg) {
++    const char *next;
++
++    for (size_t i = 0; i < ARRAY_SIZE(settings_table); i++) {
++        if (!settings_name_steq(name, settings_table[i].leaf, &next) || next) {
++            continue;
++        }
++
++        if (len != sizeof(uint8_t)) {
++            return -EINVAL;
++        }
++
++        uint8_t stored;
++        int rc = read_cb(cb_arg, &stored, sizeof(stored));
++        if (rc < 0) {
++            return rc;
++        }
++
++        /* Clamp rather than reject: a value out of range means a range that
++           narrowed between firmware versions, not a broken store. */
++        *settings_table[i].value = CLAMP(stored, settings_table[i].min, settings_table[i].max);
++        settings_table[i].apply();
++
++        return 0;
++    }
++
++    return -ENOENT;
++}
++
++/*
++ * settings_load() runs from main() in app/src/main.c, after every SYS_INIT
++ * level has completed. init_fixed_brightness() is a SYS_INIT at APPLICATION, so
++ * it has already applied CONFIG_PROSPECTOR_FIXED_BRIGHTNESS by then and this
++ * handler is what the panel ends up showing. The pwm_leds device is up too - it
++ * initialises at POST_KERNEL, two levels earlier.
++ */
++SETTINGS_STATIC_HANDLER_DEFINE(prospector_display, DISPLAY_SETTINGS_SUBTREE, NULL,
++                               display_settings_set, NULL, NULL);
++
++#else /* !CONFIG_SETTINGS */
++
++static inline int display_settings_schedule_save(enum display_setting_id id) {
++    ARG_UNUSED(id);
++    return 0;
++}
++
++#endif /* CONFIG_SETTINGS */
++
++uint8_t prospector_display_get_brightness(void) { return brightness; }
++
++int prospector_display_set_brightness(uint8_t percent) {
++    percent = CLAMP(percent, BRIGHTNESS_MIN, BRIGHTNESS_MAX);
++
++    if (percent == brightness) {
++        return 0;
++    }
++
++    brightness = percent;
++
++    int rc = prospector_set_brightness(brightness);
++    if (rc < 0) {
++        return rc;
++    }
++
++    return display_settings_schedule_save(DISPLAY_SETTING_BRIGHTNESS);
++}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..72b1f83
+index 0000000..a429ff1
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,244 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -250,6 +495,8 @@ index 0000000..72b1f83
 + */
 +
 +#include "settings_screen.h"
++
++#include "display_settings.h"
 +
 +#include <zephyr/kernel.h>
 +
@@ -278,8 +525,6 @@ index 0000000..72b1f83
 + */
 +
 +#define SETTINGS_PROFILE_COUNT ZMK_BLE_PROFILE_COUNT
-+
-+int prospector_set_brightness(uint8_t percent);
 +
 +static lv_obj_t *settings_screen;
 +static lv_obj_t *profile_buttons[SETTINGS_PROFILE_COUNT];
@@ -361,7 +606,8 @@ index 0000000..72b1f83
 +static void brightness_changed(lv_event_t *e) {
 +    lv_obj_t *slider = lv_event_get_target(e);
 +
-+    prospector_set_brightness((uint8_t)lv_slider_get_value(slider));
++    // Applies now and schedules a debounced flash write.
++    prospector_display_set_brightness((uint8_t)lv_slider_get_value(slider));
 +}
 +
 +/*
@@ -466,7 +712,7 @@ index 0000000..72b1f83
 +    lv_obj_set_size(slider, 138, 14);
 +    lv_obj_align(slider, LV_ALIGN_TOP_LEFT, 116, 192);
 +    lv_slider_set_range(slider, 1, 100);
-+    lv_slider_set_value(slider, CONFIG_PROSPECTOR_FIXED_BRIGHTNESS, LV_ANIM_OFF);
++    lv_slider_set_value(slider, prospector_display_get_brightness(), LV_ANIM_OFF);
 +    lv_obj_set_style_bg_color(slider, lv_color_hex(0x303030), LV_PART_MAIN);
 +    lv_obj_set_style_bg_color(slider, lv_color_hex(0xF0F0F0), LV_PART_INDICATOR);
 +    lv_obj_set_style_bg_color(slider, lv_color_hex(0xFFFFFF), LV_PART_KNOB);
