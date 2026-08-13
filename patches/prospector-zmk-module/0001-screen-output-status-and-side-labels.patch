@@ -60,7 +60,7 @@ index 1041d1e..3ac6986 100644
  
  static uint8_t current_brightness = 100;
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..5e5c3b4 100644
+index 7864c59..9af2a6d 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
 @@ -5,7 +5,14 @@
@@ -162,7 +162,7 @@ index 7864c59..5e5c3b4 100644
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +103,61 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +103,63 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
@@ -172,7 +172,9 @@ index 7864c59..5e5c3b4 100644
 +    lv_obj_t *keyboard_name = lv_label_create(screen);
 +    style_text(keyboard_name, &FoundryGridnikMedium_20, 0x808080);
 +    set_text_upper(keyboard_name, CONFIG_ZMK_KEYBOARD_NAME);
-+    lv_obj_align(keyboard_name, LV_ALIGN_TOP_LEFT, 10, 6);
++    // The panel is a rounded rectangle, so the top corners clip anything placed
++    // tight against them. Both ends of this row sit well inside the arc.
++    lv_obj_align(keyboard_name, LV_ALIGN_TOP_LEFT, 26, 10);
  
 -    zmk_widget_battery_bar_init(&battery_bar_widget, screen);
 -    // lv_obj_set_width(zmk_widget_battery_bar_obj(&battery_bar_widget), lv_pct(100));
@@ -181,8 +183,8 @@ index 7864c59..5e5c3b4 100644
 +    // Both transports shown together, with a marker on whichever is actually
 +    // carrying keys - see endpoint_status.c.
 +    zmk_widget_endpoint_status_init(&endpoint_status_widget, screen);
-+    lv_obj_align(zmk_widget_endpoint_status_obj(&endpoint_status_widget), LV_ALIGN_TOP_RIGHT, -10,
-+                 4);
++    lv_obj_align(zmk_widget_endpoint_status_obj(&endpoint_status_widget), LV_ALIGN_TOP_RIGHT, -24,
++                 8);
  
 +    /* -- main row: layer on the left, typing speed on the right ---------- */
      zmk_widget_layer_roller_init(&layer_roller_widget, screen);
