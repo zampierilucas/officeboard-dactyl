@@ -60,7 +60,7 @@ index 1041d1e..3ac6986 100644
  
  static uint8_t current_brightness = 100;
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..9af2a6d 100644
+index 7864c59..9edc8a1 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
 @@ -5,7 +5,14 @@
@@ -162,7 +162,7 @@ index 7864c59..9af2a6d 100644
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +103,63 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +103,65 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
@@ -190,7 +190,9 @@ index 7864c59..9af2a6d 100644
      zmk_widget_layer_roller_init(&layer_roller_widget, screen);
 -    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 224, 140);
 -    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 0, -20);
-+    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 150, 84);
++    // 48px is the only font here with lowercase, so the roller needs the width:
++    // at 150px "Steno" and "Dvorak" were clipped mid-word.
++    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 186, 84);
 +    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 6, -18);
  
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
@@ -765,6 +767,19 @@ index 0000000..366fcc3
 +
 +int zmk_widget_endpoint_status_init(struct zmk_widget_endpoint_status *widget, lv_obj_t *parent);
 +lv_obj_t *zmk_widget_endpoint_status_obj(struct zmk_widget_endpoint_status *widget);
+diff --git a/boards/shields/prospector_adapter/src/widgets/layer_roller.c b/boards/shields/prospector_adapter/src/widgets/layer_roller.c
+index 74a423f..e6e926f 100644
+--- a/boards/shields/prospector_adapter/src/widgets/layer_roller.c
++++ b/boards/shields/prospector_adapter/src/widgets/layer_roller.c
+@@ -23,7 +23,7 @@ static void layer_roller_set_sel(lv_obj_t *roller, struct layer_roller_state sta
+     lv_roller_set_selected(roller, state.index, LV_ANIM_ON);
+ }
+ 
+-static void layer_roller_update_cb(struct layer_roller_state state) {
++void layer_roller_update_cb(struct layer_roller_state state) {
+     struct zmk_widget_layer_roller *widget;
+     SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+         layer_roller_set_sel(widget->obj, state);
 diff --git a/boards/shields/prospector_adapter/src/widgets/link_status.c b/boards/shields/prospector_adapter/src/widgets/link_status.c
 new file mode 100644
 index 0000000..989fc0b
