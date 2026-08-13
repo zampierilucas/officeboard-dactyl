@@ -117,6 +117,41 @@ disp_spi: &spi3 {
        reg = <0x39>;
        int-gpios = <&xiao_d 2 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
    };
+
+   /*
+    * Capacitive touch panel on the Waveshare 1.69" module. i2c1 already sits on
+    * D4/D5 (P0.04/P0.05) per the xiao_ble board dtsi, which is the same bus the
+    * panel is wired to, so it just joins the existing bus.
+    *
+    * IRQ/RST pin assignment is taken from t-ogura's prospector_scanner_touch
+    * shield for this same panel, and is the one part of this not verified
+    * against our own adapter. D0/D1 are otherwise unused here - the display
+    * takes D3/D7/D9 and the light sensor D2. If the chip-id probe in
+    * input_cst816s.c fails at boot, this is what to suspect first.
+    */
+   cst816s: cst816s@15 {
+       compatible = "hynitron,cst816s";
+       status = "okay";
+       reg = <0x15>;
+       irq-gpios = <&xiao_d 0 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;  /* TP_IRQ - D0 */
+       rst-gpios = <&xiao_d 1 GPIO_ACTIVE_LOW>;                   /* TP_RST - D1 */
+   };
+};
+
+/ {
+   /*
+    * Feeds touch events to LVGL. The panel reports in its native 240x280
+    * portrait frame while display_rotate_init.c turns the canvas 270 degrees,
+    * so the axes need remapping. swap-xy plus invert-y is the expected pairing
+    * for a 270 rotation, but there are only four combinations - if touches land
+    * mirrored or on the wrong axis, adjust these three flags.
+    */
+   lvgl_pointer {
+       compatible = "zephyr,lvgl-pointer-input";
+       input = <&cst816s>;
+       swap-xy;
+       invert-y;
+   };
 };
 
 &pwm1 {
