@@ -429,7 +429,7 @@ index 1041d1e..d2e439d 100644
      return 0;
  }
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..64e3f47 100644
+index 7864c59..0d46614 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
 @@ -5,7 +5,14 @@
@@ -448,7 +448,7 @@ index 7864c59..64e3f47 100644
  
  #include <fonts.h>
  
-@@ -14,9 +21,152 @@
+@@ -14,9 +21,157 @@
  #include <zephyr/logging/log.h>
  LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  
@@ -528,6 +528,7 @@ index 7864c59..64e3f47 100644
 +
 +    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_BOTTOM) {
 +        lv_screen_load(ensure_settings_screen());
++        prospector_ui_note_screen_change();
 +    }
 +}
 +
@@ -543,11 +544,13 @@ index 7864c59..64e3f47 100644
 +    case LV_DIR_BOTTOM:
 +        if (status_screen != NULL) {
 +            lv_screen_load(status_screen);
++            prospector_ui_note_screen_change();
 +            prospector_settings_screens_free();
 +        }
 +        break;
 +    case LV_DIR_LEFT:
 +        lv_screen_load(ensure_maintenance_screen());
++        prospector_ui_note_screen_change();
 +        break;
 +    default:
 +        break;
@@ -560,10 +563,12 @@ index 7864c59..64e3f47 100644
 +    switch (lv_indev_get_gesture_dir(lv_indev_active())) {
 +    case LV_DIR_RIGHT:
 +        lv_screen_load(ensure_settings_screen());
++        prospector_ui_note_screen_change();
 +        break;
 +    case LV_DIR_BOTTOM:
 +        if (status_screen != NULL) {
 +            lv_screen_load(status_screen);
++            prospector_ui_note_screen_change();
 +            prospector_settings_screens_free();
 +        }
 +        break;
@@ -602,7 +607,7 @@ index 7864c59..64e3f47 100644
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +174,61 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +179,61 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
@@ -896,10 +901,10 @@ index 0000000..7cb383d
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..2cfb962
+index 0000000..b3f417f
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,453 @@
+@@ -0,0 +1,494 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -945,6 +950,22 @@ index 0000000..2cfb962
 +static lv_obj_t *maintenance_screen;
 +static lv_obj_t *confirm_modal;
 +static lv_event_cb_t confirm_action;
++
++/*
++ * A swipe that changes page ends with a finger somewhere over the new one, and
++ * the press that follows - or the tail of the same one - lands on whatever is
++ * now underneath. Ignore clicks briefly after a page change so a navigation
++ * gesture cannot select a profile or, worse, answer a confirmation.
++ */
++#define UI_INPUT_GUARD_MS 400
++
++static int64_t ui_input_guard_until;
++
++void prospector_ui_note_screen_change(void) {
++    ui_input_guard_until = k_uptime_get() + UI_INPUT_GUARD_MS;
++}
++
++static bool ui_input_ready(void) { return k_uptime_get() >= ui_input_guard_until; }
 +static lv_obj_t *profile_buttons[SETTINGS_PROFILE_COUNT];
 +static lv_obj_t *output_label;
 +
@@ -999,6 +1020,10 @@ index 0000000..2cfb962
 +}
 +
 +static void profile_clicked(lv_event_t *e) {
++    if (!ui_input_ready()) {
++        return;
++    }
++
 +    int index = (int)(intptr_t)lv_event_get_user_data(e);
 +
 +    zmk_ble_prof_select((uint8_t)index);
@@ -1007,6 +1032,10 @@ index 0000000..2cfb962
 +
 +static void output_clicked(lv_event_t *e) {
 +    ARG_UNUSED(e);
++
++    if (!ui_input_ready()) {
++        return;
++    }
 +
 +    // Refuse to switch to BLE while the active profile is not connected.
 +    // get_selected_transport() would silently fall back to USB anyway, so the
@@ -1100,10 +1129,18 @@ index 0000000..2cfb962
 +
 +static void confirm_cancel_cb(lv_event_t *e) {
 +    ARG_UNUSED(e);
++
++    if (!ui_input_ready()) {
++        return;
++    }
 +    confirm_dismiss();
 +}
 +
 +static void confirm_accept_cb(lv_event_t *e) {
++    if (!ui_input_ready()) {
++        return;
++    }
++
 +    lv_event_cb_t action = confirm_action;
 +
 +    /* Torn down before running, since the bootloader action never returns. */
@@ -1141,6 +1178,7 @@ index 0000000..2cfb962
 +    }
 +
 +    confirm_action = action;
++    prospector_ui_note_screen_change();
 +
 +    confirm_modal = lv_obj_create(maintenance_screen);
 +    lv_obj_remove_style_all(confirm_modal);
@@ -1165,11 +1203,19 @@ index 0000000..2cfb962
 +
 +static void unpair_clicked(lv_event_t *e) {
 +    ARG_UNUSED(e);
++
++    if (!ui_input_ready()) {
++        return;
++    }
 +    show_confirm("UNPAIR ALL", 0xE04040, do_unpair);
 +}
 +
 +static void bootloader_clicked(lv_event_t *e) {
 +    ARG_UNUSED(e);
++
++    if (!ui_input_ready()) {
++        return;
++    }
 +    show_confirm("BOOTLOADER", 0xFFB802, do_bootloader);
 +}
 +
@@ -1355,10 +1401,10 @@ index 0000000..2cfb962
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.h b/boards/shields/prospector_adapter/src/settings_screen.h
 new file mode 100644
-index 0000000..eeba45f
+index 0000000..5c603b3
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.h
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,24 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -1377,6 +1423,12 @@ index 0000000..eeba45f
 +
 +/* Releases both secondary pages. Only safe once neither is loaded. */
 +void prospector_settings_screens_free(void);
++
++/*
++ * Call right after loading a different screen. Suppresses clicks briefly, so
++ * the finger that performed the swipe cannot also press whatever it lands on.
++ */
++void prospector_ui_note_screen_change(void);
 diff --git a/boards/shields/prospector_adapter/src/touch_debug.c b/boards/shields/prospector_adapter/src/touch_debug.c
 new file mode 100644
 index 0000000..2b5b72f
