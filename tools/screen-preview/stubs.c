@@ -15,6 +15,7 @@
 #include <fonts.h>
 
 struct k_work_q *zmk_display_work_q(void) { return NULL; }
+long long k_uptime_get(void) { return 1000000; }
 
 int prospector_set_brightness(uint8_t p) { (void)p; return 0; }
 uint8_t prospector_display_get_brightness(void) { return 80; }

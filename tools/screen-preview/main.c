@@ -11,8 +11,8 @@
 #define H 240
 
 extern lv_obj_t *zmk_display_status_screen(void);
-extern lv_obj_t *prospector_settings_screen(void);
-extern lv_obj_t *prospector_maintenance_screen(void);
+extern lv_obj_t *prospector_settings_screen(lv_event_cb_t cb);
+extern lv_obj_t *prospector_maintenance_screen(lv_event_cb_t cb);
 
 /* Mirrors of battery_bar.c's file-local state structs, so the preview can push
    representative values through the real update paths. Keep in step with that
@@ -66,9 +66,9 @@ int main(int argc, char **argv) {
     const char *which = getenv("PREVIEW_SCREEN");
     lv_obj_t *target = status;
     if (which && !strcmp(which, "settings")) {
-        target = prospector_settings_screen();
+        target = prospector_settings_screen(NULL);
     } else if (which && (!strcmp(which, "reset") || !strcmp(which, "confirm"))) {
-        target = prospector_maintenance_screen();
+        target = prospector_maintenance_screen(NULL);
     }
     lv_screen_load(target);
 
