@@ -429,7 +429,7 @@ index 1041d1e..d2e439d 100644
      return 0;
  }
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..aeb43af 100644
+index 7864c59..62d3ae5 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
 @@ -5,7 +5,14 @@
@@ -448,7 +448,7 @@ index 7864c59..aeb43af 100644
  
  #include <fonts.h>
  
-@@ -14,9 +21,107 @@
+@@ -14,9 +21,147 @@
  #include <zephyr/logging/log.h>
  LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  
@@ -513,11 +513,21 @@ index 7864c59..aeb43af 100644
 + */
 +static lv_obj_t *status_screen;
 +
++/*
++ * The settings and reset pages are built on first swipe rather than at boot.
++ * LVGL's heap here is CONFIG_LV_Z_MEM_POOL_SIZE, and constructing all three
++ * screens up front exhausted it - lv_obj_create() then returns NULL and the
++ * status screen itself fails to build, leaving the panel blank. Creating them
++ * on demand keeps boot to one screen.
++ */
++static lv_obj_t *ensure_settings_screen(void);
++static lv_obj_t *ensure_maintenance_screen(void);
++
 +static void status_gesture_cb(lv_event_t *e) {
 +    ARG_UNUSED(e);
 +
 +    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_BOTTOM) {
-+        lv_screen_load(prospector_settings_screen());
++        lv_screen_load(ensure_settings_screen());
 +    }
 +}
 +
@@ -528,10 +538,11 @@ index 7864c59..aeb43af 100644
 +    case LV_DIR_TOP:
 +        if (status_screen != NULL) {
 +            lv_screen_load(status_screen);
++            prospector_settings_screens_free();
 +        }
 +        break;
 +    case LV_DIR_LEFT:
-+        lv_screen_load(prospector_maintenance_screen());
++        lv_screen_load(ensure_maintenance_screen());
 +        break;
 +    default:
 +        break;
@@ -543,21 +554,50 @@ index 7864c59..aeb43af 100644
 +
 +    switch (lv_indev_get_gesture_dir(lv_indev_active())) {
 +    case LV_DIR_RIGHT:
-+        lv_screen_load(prospector_settings_screen());
++        lv_screen_load(ensure_settings_screen());
 +        break;
 +    case LV_DIR_TOP:
 +        if (status_screen != NULL) {
 +            lv_screen_load(status_screen);
++            prospector_settings_screens_free();
 +        }
 +        break;
 +    default:
 +        break;
 +    }
 +}
++
++static lv_obj_t *ensure_settings_screen(void) {
++    static lv_obj_t *wired;
++    lv_obj_t *screen = prospector_settings_screen();
++
++    /* Keyed on the object, not a flag: these screens are freed and rebuilt, so
++       a rebuilt one needs its handler attached again. */
++    if (screen != NULL && screen != wired) {
++        wired = screen;
++        lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
++        lv_obj_add_event_cb(screen, settings_gesture_cb, LV_EVENT_GESTURE, NULL);
++    }
++
++    return screen;
++}
++
++static lv_obj_t *ensure_maintenance_screen(void) {
++    static lv_obj_t *wired;
++    lv_obj_t *screen = prospector_maintenance_screen();
++
++    if (screen != NULL && screen != wired) {
++        wired = screen;
++        lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
++        lv_obj_add_event_cb(screen, maintenance_gesture_cb, LV_EVENT_GESTURE, NULL);
++    }
++
++    return screen;
++}
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +129,69 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +169,61 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
@@ -600,12 +640,12 @@ index 7864c59..aeb43af 100644
 +    lv_obj_remove_style_all(wpm_box);
 +    lv_obj_set_size(wpm_box, 88, 40);
 +    lv_obj_align(wpm_box, LV_ALIGN_TOP_RIGHT, -20, 56);
- 
++
 +    zmk_widget_wpm_status_init(&wpm_status_widget, wpm_box);
 +    // Symbols_Semibold_32 is really SF-Compact-Rounded-Semibold over 0x20-0x7F,
 +    // so it has proper digits. FRAC_Regular_48 was far too large here.
 +    style_text(zmk_widget_wpm_status_obj(&wpm_status_widget), &Symbols_Semibold_32, 0xFFFFFF);
-+
+ 
 +    lv_obj_t *wpm_caption = lv_label_create(screen);
 +    style_text(wpm_caption, &FoundryGridnikMedium_20, 0x808080);
 +    lv_label_set_text(wpm_caption, "WPM");
@@ -622,14 +662,6 @@ index 7864c59..aeb43af 100644
 +
 +    lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
 +    lv_obj_add_event_cb(screen, status_gesture_cb, LV_EVENT_GESTURE, NULL);
-+
-+    lv_obj_t *settings = prospector_settings_screen();
-+    lv_obj_add_flag(settings, LV_OBJ_FLAG_CLICKABLE);
-+    lv_obj_add_event_cb(settings, settings_gesture_cb, LV_EVENT_GESTURE, NULL);
-+
-+    lv_obj_t *maintenance = prospector_maintenance_screen();
-+    lv_obj_add_flag(maintenance, LV_OBJ_FLAG_CLICKABLE);
-+    lv_obj_add_event_cb(maintenance, maintenance_gesture_cb, LV_EVENT_GESTURE, NULL);
 +
 +    status_screen = screen;
  
@@ -859,10 +891,10 @@ index 0000000..7cb383d
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..8f9faa9
+index 0000000..d169f10
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,347 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -917,7 +949,7 @@ index 0000000..8f9faa9
 +}
 +
 +static void refresh_state(void) {
-+    if (settings_screen == NULL) {
++    if (settings_screen == NULL || output_label == NULL) {
 +        return;
 +    }
 +
@@ -1066,6 +1098,24 @@ index 0000000..8f9faa9
 +    return btn;
 +}
 +
++/*
++ * Frees both secondary pages. Called once the status screen is showing again,
++ * so LVGL's heap only ever holds the status screen plus at most one other.
++ * Must not be called while either is the loaded screen.
++ */
++void prospector_settings_screens_free(void) {
++    if (settings_screen != NULL) {
++        lv_obj_delete(settings_screen);
++        settings_screen = NULL;
++        output_label = NULL;
++    }
++
++    if (maintenance_screen != NULL) {
++        lv_obj_delete(maintenance_screen);
++        maintenance_screen = NULL;
++    }
++}
++
 +lv_obj_t *prospector_maintenance_screen(void) {
 +    if (maintenance_screen != NULL) {
 +        return maintenance_screen;
@@ -1194,10 +1244,10 @@ index 0000000..8f9faa9
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.h b/boards/shields/prospector_adapter/src/settings_screen.h
 new file mode 100644
-index 0000000..ef6b924
+index 0000000..eeba45f
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.h
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,18 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -1213,6 +1263,9 @@ index 0000000..ef6b924
 +
 +/* Second settings page: unpair and bootloader. Swipe left from settings. */
 +lv_obj_t *prospector_maintenance_screen(void);
++
++/* Releases both secondary pages. Only safe once neither is loaded. */
++void prospector_settings_screens_free(void);
 diff --git a/boards/shields/prospector_adapter/src/touch_debug.c b/boards/shields/prospector_adapter/src/touch_debug.c
 new file mode 100644
 index 0000000..2b5b72f
