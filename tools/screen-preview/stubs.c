@@ -17,7 +17,12 @@
 struct k_work_q *zmk_display_work_q(void) { return NULL; }
 
 int prospector_set_brightness(uint8_t p) { (void)p; return 0; }
+uint8_t prospector_display_get_brightness(void) { return 80; }
+int prospector_display_set_brightness(uint8_t p) { (void)p; return 0; }
 int zmk_ble_prof_select(uint8_t i) { (void)i; return 0; }
+void zmk_ble_clear_all_bonds(void) {}
+int bootmode_set(uint8_t mode) { (void)mode; return 0; }
+void sys_reboot(int type) { (void)type; }
 int zmk_ble_active_profile_index(void) { return 1; }
 int zmk_endpoint_toggle_preferred_transport(void) { return 0; }
 enum zmk_transport zmk_endpoint_get_preferred_transport(void) { return ZMK_TRANSPORT_BLE; }

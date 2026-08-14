@@ -1,8 +1,8 @@
 diff --git a/Kconfig b/Kconfig
-index 945e626..79dd5c9 100644
+index 945e626..b282741 100644
 --- a/Kconfig
 +++ b/Kconfig
-@@ -18,4 +18,55 @@ config PROSPECTOR_FIXED_BRIGHTNESS
+@@ -18,4 +18,64 @@ config PROSPECTOR_FIXED_BRIGHTNESS
      int "Fixed display brightness"
      default 50
      range 1 100
@@ -52,6 +52,15 @@ index 945e626..79dd5c9 100644
 +      512 covers the driver chain down to nrfx_pwm_simple_playback plus a
 +      worst-case Cortex-M exception frame; the loop is integer-only and silent.
 +      Raise to 768 with CONFIG_LOG_MODE_IMMEDIATE.
++
++config PROSPECTOR_SETTINGS_SAVE_DEBOUNCE_MS
++    int "Delay before writing changed display settings to flash"
++    default 2000
++    range 100 60000
++    help
++      A slider drag emits an event per pixel, so the write is debounced. ZMK's
++      own 60s debounce is too long here: a brightness change made just before
++      unplugging was lost. Two seconds still collapses a drag into one write.
 +
 +config PROSPECTOR_TOUCH_DEBUG
 +    bool "Log raw touch input events"
@@ -420,7 +429,7 @@ index 1041d1e..d2e439d 100644
      return 0;
  }
 diff --git a/boards/shields/prospector_adapter/src/custom_status_screen.c b/boards/shields/prospector_adapter/src/custom_status_screen.c
-index 7864c59..9edc8a1 100644
+index 7864c59..aeb43af 100644
 --- a/boards/shields/prospector_adapter/src/custom_status_screen.c
 +++ b/boards/shields/prospector_adapter/src/custom_status_screen.c
 @@ -5,7 +5,14 @@
@@ -439,7 +448,7 @@ index 7864c59..9edc8a1 100644
  
  #include <fonts.h>
  
-@@ -14,9 +21,81 @@
+@@ -14,9 +21,107 @@
  #include <zephyr/logging/log.h>
  LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  
@@ -515,14 +524,40 @@ index 7864c59..9edc8a1 100644
 +static void settings_gesture_cb(lv_event_t *e) {
 +    ARG_UNUSED(e);
 +
-+    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP && status_screen != NULL) {
-+        lv_screen_load(status_screen);
++    switch (lv_indev_get_gesture_dir(lv_indev_active())) {
++    case LV_DIR_TOP:
++        if (status_screen != NULL) {
++            lv_screen_load(status_screen);
++        }
++        break;
++    case LV_DIR_LEFT:
++        lv_screen_load(prospector_maintenance_screen());
++        break;
++    default:
++        break;
++    }
++}
++
++static void maintenance_gesture_cb(lv_event_t *e) {
++    ARG_UNUSED(e);
++
++    switch (lv_indev_get_gesture_dir(lv_indev_active())) {
++    case LV_DIR_RIGHT:
++        lv_screen_load(prospector_settings_screen());
++        break;
++    case LV_DIR_TOP:
++        if (status_screen != NULL) {
++            lv_screen_load(status_screen);
++        }
++        break;
++    default:
++        break;
 +    }
 +}
  
  lv_obj_t *zmk_display_status_screen() {
      lv_obj_t *screen;
-@@ -24,19 +103,65 @@ lv_obj_t *zmk_display_status_screen() {
+@@ -24,19 +129,69 @@ lv_obj_t *zmk_display_status_screen() {
      lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
      lv_obj_set_style_bg_opa(screen, 255, LV_PART_MAIN);
  
@@ -554,7 +589,7 @@ index 7864c59..9edc8a1 100644
 +    // at 150px "Steno" and "Dvorak" were clipped mid-word.
 +    lv_obj_set_size(zmk_widget_layer_roller_obj(&layer_roller_widget), 186, 84);
 +    lv_obj_align(zmk_widget_layer_roller_obj(&layer_roller_widget), LV_ALIGN_LEFT_MID, 6, -18);
- 
++
 +#if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)
 +    // ZMK's wpm widget re-aligns itself to LV_ALIGN_BOTTOM_RIGHT of its parent
 +    // on every update (set_wpm_symbol() in wpm_status.c), which overrides any
@@ -565,7 +600,7 @@ index 7864c59..9edc8a1 100644
 +    lv_obj_remove_style_all(wpm_box);
 +    lv_obj_set_size(wpm_box, 88, 40);
 +    lv_obj_align(wpm_box, LV_ALIGN_TOP_RIGHT, -20, 56);
-+
+ 
 +    zmk_widget_wpm_status_init(&wpm_status_widget, wpm_box);
 +    // Symbols_Semibold_32 is really SF-Compact-Rounded-Semibold over 0x20-0x7F,
 +    // so it has proper digits. FRAC_Regular_48 was far too large here.
@@ -592,6 +627,10 @@ index 7864c59..9edc8a1 100644
 +    lv_obj_add_flag(settings, LV_OBJ_FLAG_CLICKABLE);
 +    lv_obj_add_event_cb(settings, settings_gesture_cb, LV_EVENT_GESTURE, NULL);
 +
++    lv_obj_t *maintenance = prospector_maintenance_screen();
++    lv_obj_add_flag(maintenance, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_add_event_cb(maintenance, maintenance_gesture_cb, LV_EVENT_GESTURE, NULL);
++
 +    status_screen = screen;
  
      return screen;
@@ -599,10 +638,10 @@ index 7864c59..9edc8a1 100644
 -
 diff --git a/boards/shields/prospector_adapter/src/display_settings.c b/boards/shields/prospector_adapter/src/display_settings.c
 new file mode 100644
-index 0000000..04cddf1
+index 0000000..7cb383d
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/display_settings.c
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,215 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -737,10 +776,17 @@ index 0000000..04cddf1
 +     * LVGL slider emits LV_EVENT_VALUE_CHANGED on every pixel of drag, so one
 +     * sweep across the 150 px track is on the order of a hundred calls. Each
 +     * only pushes the deadline out; the single flash write lands
-+     * CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE ms after the finger lifts.
++     * PROSPECTOR_SETTINGS_SAVE_DEBOUNCE_MS after the finger lifts.
++     *
++     * Deliberately not CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE: that is 60 seconds,
++     * which is fine for a BLE profile chosen once, but meant a brightness
++     * change was silently lost on any reboot within a minute of making it -
++     * exactly what a user does while adjusting it. A couple of seconds still
++     * collapses a whole drag into one write.
 +     */
 +    int ret =
-+        k_work_reschedule(&display_settings_save_work, K_MSEC(CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE));
++        k_work_reschedule(&display_settings_save_work,
++                          K_MSEC(CONFIG_PROSPECTOR_SETTINGS_SAVE_DEBOUNCE_MS));
 +    return MIN(ret, 0);
 +}
 +
@@ -813,10 +859,10 @@ index 0000000..04cddf1
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..a429ff1
+index 0000000..8f9faa9
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,329 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -828,6 +874,9 @@ index 0000000..a429ff1
 +#include "display_settings.h"
 +
 +#include <zephyr/kernel.h>
++
++#include <zephyr/retention/bootmode.h>
++#include <zephyr/sys/reboot.h>
 +
 +#include <zmk/ble.h>
 +#include <zmk/display.h>
@@ -856,6 +905,7 @@ index 0000000..a429ff1
 +#define SETTINGS_PROFILE_COUNT ZMK_BLE_PROFILE_COUNT
 +
 +static lv_obj_t *settings_screen;
++static lv_obj_t *maintenance_screen;
 +static lv_obj_t *profile_buttons[SETTINGS_PROFILE_COUNT];
 +static lv_obj_t *output_label;
 +
@@ -964,6 +1014,84 @@ index 0000000..a429ff1
 +ZMK_SUBSCRIPTION(prospector_settings_refresh, zmk_endpoint_changed);
 +ZMK_SUBSCRIPTION(prospector_settings_refresh, zmk_ble_active_profile_changed);
 +
++/*
++ * Second settings page: the destructive actions, kept off the main page so a
++ * stray tap cannot drop every bond. Reached by swiping left from settings.
++ *
++ * Unpair drops the dongle's own bonds. The halves keep theirs, so they must be
++ * settings-reset too before they will pair to anything else - see the README.
++ * Bootloader is the same path ZMK's &bootloader behaviour takes: set the
++ * retained boot mode, then warm reboot.
++ */
++static void unpair_clicked(lv_event_t *e) {
++    ARG_UNUSED(e);
++
++    LOG_WRN("Clearing all BLE bonds from the settings screen");
++    // Not zmk_ble_unpair_all(): that is declared in zmk/ble.h but has no
++    // implementation in app/src/ble.c and fails to link.
++    zmk_ble_clear_all_bonds();
++    refresh_state();
++}
++
++static void bootloader_clicked(lv_event_t *e) {
++    ARG_UNUSED(e);
++
++    int ret = bootmode_set(BOOT_MODE_TYPE_BOOTLOADER);
++    if (ret < 0) {
++        LOG_ERR("Failed to set bootloader mode (%d)", ret);
++        return;
++    }
++
++    sys_reboot(SYS_REBOOT_WARM);
++}
++
++static lv_obj_t *make_action_button(lv_obj_t *parent, const char *text, uint32_t color,
++                                    lv_event_cb_t cb, int y) {
++    lv_obj_t *btn = lv_button_create(parent);
++    lv_obj_set_size(btn, 228, 46);
++    lv_obj_align(btn, LV_ALIGN_TOP_LEFT, 26, y);
++    lv_obj_set_style_radius(btn, 6, LV_PART_MAIN);
++    lv_obj_set_style_bg_color(btn, lv_color_hex(0x1E1E1E), LV_PART_MAIN);
++    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_set_style_border_width(btn, 1, LV_PART_MAIN);
++    lv_obj_set_style_border_color(btn, lv_color_hex(color), LV_PART_MAIN);
++    lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
++
++    lv_obj_t *label = lv_label_create(btn);
++    style_label(label, color);
++    lv_label_set_text(label, text);
++    lv_obj_center(label);
++
++    return btn;
++}
++
++lv_obj_t *prospector_maintenance_screen(void) {
++    if (maintenance_screen != NULL) {
++        return maintenance_screen;
++    }
++
++    maintenance_screen = lv_obj_create(NULL);
++    lv_obj_set_style_bg_color(maintenance_screen, lv_color_hex(0x000000), LV_PART_MAIN);
++    lv_obj_set_style_bg_opa(maintenance_screen, 255, LV_PART_MAIN);
++    lv_obj_remove_flag(maintenance_screen, LV_OBJ_FLAG_SCROLLABLE);
++
++    lv_obj_t *title = lv_label_create(maintenance_screen);
++    style_label(title, 0x808080);
++    lv_label_set_text(title, "RESET");
++    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 26, 10);
++
++    lv_obj_t *hint = lv_label_create(maintenance_screen);
++    style_label(hint, 0x505050);
++    lv_label_set_text(hint, "SWIPE RIGHT");
++    lv_obj_align(hint, LV_ALIGN_TOP_RIGHT, -24, 10);
++
++    make_action_button(maintenance_screen, "UNPAIR ALL", 0xE04040, unpair_clicked, 60);
++    make_action_button(maintenance_screen, "BOOTLOADER", 0xFFB802, bootloader_clicked, 130);
++
++    return maintenance_screen;
++}
++
 +lv_obj_t *prospector_settings_screen(void) {
 +    if (settings_screen != NULL) {
 +        refresh_state();
@@ -992,8 +1120,11 @@ index 0000000..a429ff1
 +    lv_label_set_text(profile_caption, "PROFILE");
 +    lv_obj_align(profile_caption, LV_ALIGN_TOP_LEFT, 26, 48);
 +
-+    const int button_w = 52;
-+    const int gap = 8;
++    /* Sized to fit ZMK_BLE_PROFILE_COUNT across the inset width: with
++       BT_MAX_PAIRED=7 and two split peripherals that is five buttons, and the
++       old 52+8 ran off the right edge. */
++    const int gap = 6;
++    const int button_w = (228 - gap * (SETTINGS_PROFILE_COUNT - 1)) / SETTINGS_PROFILE_COUNT;
 +    for (int i = 0; i < SETTINGS_PROFILE_COUNT; i++) {
 +        lv_obj_t *btn = lv_button_create(settings_screen);
 +        lv_obj_set_size(btn, button_w, 40);
@@ -1063,10 +1194,10 @@ index 0000000..a429ff1
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.h b/boards/shields/prospector_adapter/src/settings_screen.h
 new file mode 100644
-index 0000000..52af6d2
+index 0000000..ef6b924
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.h
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,15 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -1079,6 +1210,9 @@ index 0000000..52af6d2
 +
 +/* Builds the settings screen. Created lazily on first swipe and then reused. */
 +lv_obj_t *prospector_settings_screen(void);
++
++/* Second settings page: unpair and bootloader. Swipe left from settings. */
++lv_obj_t *prospector_maintenance_screen(void);
 diff --git a/boards/shields/prospector_adapter/src/touch_debug.c b/boards/shields/prospector_adapter/src/touch_debug.c
 new file mode 100644
 index 0000000..2b5b72f
@@ -1116,7 +1250,7 @@ index 0000000..2b5b72f
 +
 +#endif /* CONFIG_PROSPECTOR_TOUCH_DEBUG */
 diff --git a/boards/shields/prospector_adapter/src/widgets/battery_bar.c b/boards/shields/prospector_adapter/src/widgets/battery_bar.c
-index a43f213..50238bf 100644
+index a43f213..1e15590 100644
 --- a/boards/shields/prospector_adapter/src/widgets/battery_bar.c
 +++ b/boards/shields/prospector_adapter/src/widgets/battery_bar.c
 @@ -21,6 +21,20 @@ struct connection_update_state {
@@ -1140,9 +1274,26 @@ index a43f213..50238bf 100644
  static void set_battery_bar_value(lv_obj_t *widget_obj, struct battery_update_state state, bool is_initialized) {
      if (!is_initialized || state.source >= ZMK_SPLIT_BLE_PERIPHERAL_COUNT) {
          return;
-@@ -38,7 +52,13 @@ static void set_battery_bar_value(lv_obj_t *widget_obj, struct battery_update_st
+@@ -37,8 +51,30 @@ static void set_battery_bar_value(lv_obj_t *widget_obj, struct battery_update_st
+         return;
      }
  
++    /*
++     * Receiving a level means that half is talking to us, so reveal the column
++     * regardless of what the connection observer thinks. The observer keeps its
++     * own slot table, and if it ever misses a reservation the column would stay
++     * stuck behind the disconnected marker while battery data kept arriving -
++     * which is exactly the "only one side shows" symptom.
++     */
++    lv_obj_t *nc_bar_obj = lv_obj_get_child(info_container, 2);
++    lv_obj_t *nc_num_obj = lv_obj_get_child(info_container, 3);
++    if (nc_bar_obj != NULL && nc_num_obj != NULL) {
++        lv_obj_set_style_opa(bar, LV_OPA_COVER, 0);
++        lv_obj_set_style_opa(num, LV_OPA_COVER, 0);
++        lv_obj_set_style_opa(nc_bar_obj, LV_OPA_TRANSP, 0);
++        lv_obj_set_style_opa(nc_num_obj, LV_OPA_TRANSP, 0);
++    }
++
      lv_bar_set_value(bar, state.level, LV_ANIM_ON);
 -    lv_label_set_text_fmt(num, "%d", state.level);
 +
@@ -1155,7 +1306,7 @@ index a43f213..50238bf 100644
  
      if (state.level < 20) {
          lv_obj_set_style_bg_color(bar, lv_color_hex(0xD3900F), LV_PART_INDICATOR);
-@@ -157,6 +177,7 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
+@@ -157,6 +193,7 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
      lv_obj_set_style_pad_hor(widget->obj, 16, LV_PART_MAIN);
  
      for (int i = 0; i < ZMK_SPLIT_BLE_PERIPHERAL_COUNT; i++) {
@@ -1163,7 +1314,7 @@ index a43f213..50238bf 100644
          lv_obj_t *info_container = lv_obj_create(widget->obj);
          lv_obj_center(info_container);
          lv_obj_set_height(info_container, lv_pct(100));
-@@ -184,7 +205,11 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
+@@ -184,7 +221,11 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
          lv_obj_set_style_text_color(num, lv_color_white(), 0);
          lv_obj_set_style_opa(num, 255, 0);
          lv_obj_align(num, LV_ALIGN_CENTER, 0, 0);
@@ -1176,7 +1327,7 @@ index a43f213..50238bf 100644
  
          lv_obj_set_style_opa(num, 0, 0);
  
-@@ -198,7 +223,12 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
+@@ -198,7 +239,12 @@ int zmk_widget_battery_bar_init(struct zmk_widget_battery_bar *widget, lv_obj_t
          lv_obj_t *nc_num = lv_label_create(info_container);
          lv_obj_set_style_text_color(nc_num, lv_color_hex(0xe63030), 0);
          lv_obj_align(nc_num, LV_ALIGN_CENTER, 0, 0);

@@ -12,6 +12,7 @@
 
 extern lv_obj_t *zmk_display_status_screen(void);
 extern lv_obj_t *prospector_settings_screen(void);
+extern lv_obj_t *prospector_maintenance_screen(void);
 
 /* Mirrors of battery_bar.c's file-local state structs, so the preview can push
    representative values through the real update paths. Keep in step with that
@@ -63,7 +64,13 @@ int main(int argc, char **argv) {
 
     lv_obj_t *status = zmk_display_status_screen();
     const char *which = getenv("PREVIEW_SCREEN");
-    lv_screen_load((which && !strcmp(which, "settings")) ? prospector_settings_screen() : status);
+    lv_obj_t *target = status;
+    if (which && !strcmp(which, "settings")) {
+        target = prospector_settings_screen();
+    } else if (which && !strcmp(which, "reset")) {
+        target = prospector_maintenance_screen();
+    }
+    lv_screen_load(target);
 
     battery_bar_connection_update_cb((struct connection_update_state){0, true});
     battery_bar_connection_update_cb((struct connection_update_state){1, true});
