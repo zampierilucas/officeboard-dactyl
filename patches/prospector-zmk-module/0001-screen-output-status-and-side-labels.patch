@@ -891,10 +891,10 @@ index 0000000..7cb383d
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..16fa262
+index 0000000..e6e47d1
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,441 @@
+@@ -0,0 +1,453 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -1190,20 +1190,28 @@ index 0000000..16fa262
 +}
 +
 +/*
-+ * Frees both secondary pages. Called once the status screen is showing again,
-+ * so LVGL's heap only ever holds the status screen plus at most one other.
-+ * Must not be called while either is the loaded screen.
++ * Frees both secondary pages, so LVGL's heap only ever holds the status screen
++ * plus at most one other.
++ *
++ * Deletion is deferred with lv_obj_delete_async(). This is called from a
++ * gesture handler, and the gesture may have started on a child of the very
++ * screen being freed - LVGL walks up from the pressed object to find the
++ * gesture target, so swiping from the brightness slider dispatches to the
++ * settings screen. Deleting it synchronously frees that child while the input
++ * device is still holding a pointer to it, which wedges all further input.
++ * The pointers are cleared straight away, so a page rebuilt before the
++ * deletion runs is a fresh one.
 + */
 +void prospector_settings_screens_free(void) {
 +    if (settings_screen != NULL) {
-+        lv_obj_delete(settings_screen);
++        lv_obj_delete_async(settings_screen);
 +        settings_screen = NULL;
 +        output_label = NULL;
 +    }
 +
 +    if (maintenance_screen != NULL) {
-+        /* Deletes the modal with it, if one was open. */
-+        lv_obj_delete(maintenance_screen);
++        /* Takes the modal with it, if one was open. */
++        lv_obj_delete_async(maintenance_screen);
 +        maintenance_screen = NULL;
 +        confirm_modal = NULL;
 +        confirm_action = NULL;
@@ -1330,6 +1338,10 @@ index 0000000..16fa262
 +    lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
 +    lv_obj_set_style_pad_all(slider, 3, LV_PART_KNOB);
 +    lv_obj_add_event_cb(slider, brightness_changed, LV_EVENT_VALUE_CHANGED, NULL);
++    /* Without this, dragging the slider bubbles a horizontal gesture up to the
++       screen, which reads it as a page swipe and jumps to the reset page
++       mid-adjustment. Swipe from anywhere else to navigate. */
++    lv_obj_remove_flag(slider, LV_OBJ_FLAG_GESTURE_BUBBLE);
 +
 +    refresh_state();
 +    prospector_settings_refresh_init();
