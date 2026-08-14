@@ -891,10 +891,10 @@ index 0000000..7cb383d
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..d169f10
+index 0000000..16fa262
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
-@@ -0,0 +1,347 @@
+@@ -0,0 +1,441 @@
 +/*
 + * Copyright (c) 2025 The ZMK Contributors
 + *
@@ -938,6 +938,8 @@ index 0000000..d169f10
 +
 +static lv_obj_t *settings_screen;
 +static lv_obj_t *maintenance_screen;
++static lv_obj_t *confirm_modal;
++static lv_event_cb_t confirm_action;
 +static lv_obj_t *profile_buttons[SETTINGS_PROFILE_COUNT];
 +static lv_obj_t *output_label;
 +
@@ -1055,7 +1057,7 @@ index 0000000..d169f10
 + * Bootloader is the same path ZMK's &bootloader behaviour takes: set the
 + * retained boot mode, then warm reboot.
 + */
-+static void unpair_clicked(lv_event_t *e) {
++static void do_unpair(lv_event_t *e) {
 +    ARG_UNUSED(e);
 +
 +    LOG_WRN("Clearing all BLE bonds from the settings screen");
@@ -1065,7 +1067,7 @@ index 0000000..d169f10
 +    refresh_state();
 +}
 +
-+static void bootloader_clicked(lv_event_t *e) {
++static void do_bootloader(lv_event_t *e) {
 +    ARG_UNUSED(e);
 +
 +    int ret = bootmode_set(BOOT_MODE_TYPE_BOOTLOADER);
@@ -1075,6 +1077,95 @@ index 0000000..d169f10
 +    }
 +
 +    sys_reboot(SYS_REBOOT_WARM);
++}
++
++/*
++ * Both actions on this page are irreversible - one drops every bond, the other
++ * reboots the dongle - so each goes through a confirmation first. The modal
++ * covers the page and is itself clickable, which also swallows swipes so the
++ * page cannot be navigated away from with the question still open.
++ */
++static void confirm_dismiss(void) {
++    if (confirm_modal != NULL) {
++        lv_obj_delete(confirm_modal);
++        confirm_modal = NULL;
++    }
++    confirm_action = NULL;
++}
++
++static void confirm_cancel_cb(lv_event_t *e) {
++    ARG_UNUSED(e);
++    confirm_dismiss();
++}
++
++static void confirm_accept_cb(lv_event_t *e) {
++    lv_event_cb_t action = confirm_action;
++
++    /* Torn down before running, since the bootloader action never returns. */
++    confirm_dismiss();
++
++    if (action != NULL) {
++        action(e);
++    }
++}
++
++static lv_obj_t *make_confirm_button(lv_obj_t *parent, const char *text, uint32_t color,
++                                     lv_event_cb_t cb, lv_align_t align) {
++    lv_obj_t *btn = lv_button_create(parent);
++    lv_obj_set_size(btn, 104, 44);
++    lv_obj_align(btn, align, align == LV_ALIGN_BOTTOM_LEFT ? 26 : -26, -34);
++    lv_obj_set_style_radius(btn, 6, LV_PART_MAIN);
++    lv_obj_set_style_bg_color(btn, lv_color_hex(0x1E1E1E), LV_PART_MAIN);
++    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_set_style_border_width(btn, 1, LV_PART_MAIN);
++    lv_obj_set_style_border_color(btn, lv_color_hex(color), LV_PART_MAIN);
++    lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_PART_MAIN);
++    lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
++
++    lv_obj_t *label = lv_label_create(btn);
++    style_label(label, color);
++    lv_label_set_text(label, text);
++    lv_obj_center(label);
++
++    return btn;
++}
++
++static void show_confirm(const char *prompt, uint32_t color, lv_event_cb_t action) {
++    if (confirm_modal != NULL || maintenance_screen == NULL) {
++        return;
++    }
++
++    confirm_action = action;
++
++    confirm_modal = lv_obj_create(maintenance_screen);
++    lv_obj_remove_style_all(confirm_modal);
++    lv_obj_set_size(confirm_modal, lv_pct(100), lv_pct(100));
++    lv_obj_set_style_bg_color(confirm_modal, lv_color_hex(0x000000), 0);
++    lv_obj_set_style_bg_opa(confirm_modal, LV_OPA_90, 0);
++    lv_obj_add_flag(confirm_modal, LV_OBJ_FLAG_CLICKABLE);
++
++    lv_obj_t *question = lv_label_create(confirm_modal);
++    style_label(question, color);
++    lv_label_set_text(question, prompt);
++    lv_obj_align(question, LV_ALIGN_TOP_MID, 0, 48);
++
++    lv_obj_t *note = lv_label_create(confirm_modal);
++    style_label(note, 0x707070);
++    lv_label_set_text(note, "ARE YOU SURE?");
++    lv_obj_align(note, LV_ALIGN_TOP_MID, 0, 80);
++
++    make_confirm_button(confirm_modal, "CANCEL", 0x909090, confirm_cancel_cb, LV_ALIGN_BOTTOM_LEFT);
++    make_confirm_button(confirm_modal, "YES", color, confirm_accept_cb, LV_ALIGN_BOTTOM_RIGHT);
++}
++
++static void unpair_clicked(lv_event_t *e) {
++    ARG_UNUSED(e);
++    show_confirm("UNPAIR ALL", 0xE04040, do_unpair);
++}
++
++static void bootloader_clicked(lv_event_t *e) {
++    ARG_UNUSED(e);
++    show_confirm("BOOTLOADER", 0xFFB802, do_bootloader);
 +}
 +
 +static lv_obj_t *make_action_button(lv_obj_t *parent, const char *text, uint32_t color,
@@ -1111,8 +1202,11 @@ index 0000000..d169f10
 +    }
 +
 +    if (maintenance_screen != NULL) {
++        /* Deletes the modal with it, if one was open. */
 +        lv_obj_delete(maintenance_screen);
 +        maintenance_screen = NULL;
++        confirm_modal = NULL;
++        confirm_action = NULL;
 +    }
 +}
 +

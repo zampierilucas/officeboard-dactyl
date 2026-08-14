@@ -67,10 +67,15 @@ int main(int argc, char **argv) {
     lv_obj_t *target = status;
     if (which && !strcmp(which, "settings")) {
         target = prospector_settings_screen();
-    } else if (which && !strcmp(which, "reset")) {
+    } else if (which && (!strcmp(which, "reset") || !strcmp(which, "confirm"))) {
         target = prospector_maintenance_screen();
     }
     lv_screen_load(target);
+
+    if (which && !strcmp(which, "confirm")) {
+        /* children: title, hint, unpair button, bootloader button */
+        lv_obj_send_event(lv_obj_get_child(target, 2), LV_EVENT_CLICKED, NULL);
+    }
 
     battery_bar_connection_update_cb((struct connection_update_state){0, true});
     battery_bar_connection_update_cb((struct connection_update_state){1, true});
