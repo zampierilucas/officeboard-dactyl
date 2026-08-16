@@ -881,7 +881,7 @@ index 0000000..7cb383d
 +}
 diff --git a/boards/shields/prospector_adapter/src/settings_screen.c b/boards/shields/prospector_adapter/src/settings_screen.c
 new file mode 100644
-index 0000000..997802e
+index 0000000..ed3ff7c
 --- /dev/null
 +++ b/boards/shields/prospector_adapter/src/settings_screen.c
 @@ -0,0 +1,502 @@
@@ -913,7 +913,7 @@ index 0000000..997802e
 +LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 +
 +/*
-+ * Reached by swiping down on the status screen; swipe up to go back.
++ * Reached by swiping down on the status screen; swipe down again to go back.
 + *
 + * Only settings that mean something at runtime are here. Things like display
 + * rotation and the ambient-light choice are compile-time Kconfig and cannot be
