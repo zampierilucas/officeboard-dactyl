@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Flash script for Dactyl Manuform keyboard firmware
-# Usage: ./flash.sh [left|right|dongle|dongle-log|left-ble|right-ble]
+# Usage: ./flash.sh <target>   (run with no arguments to list targets)
 
 set -e
 
@@ -14,13 +14,16 @@ CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
 if [ $# -eq 0 ]; then
-    echo -e "${RED}Usage: $0 [left|right|dongle|dongle-prospector|dongle-log|left-ble|right-ble|reset]${NC}"
+    echo -e "${RED}Usage: $0 [left|right|dongle|dongle-prospector|dongle-prospector-studio|dongle-prospector-log|dongle-log|left-ble|right-ble|reset]${NC}"
     echo ""
     echo -e "${BLUE}Dongle mode (use with USB dongle):${NC}"
     echo -e "${CYAN}  $0 left        ${NC}# Left half (peripheral)"
     echo -e "${CYAN}  $0 right       ${NC}# Right half (peripheral)"
     echo -e "${CYAN}  $0 dongle      ${NC}# USB dongle (central, nice!nano)"
     echo -e "${CYAN}  $0 dongle-prospector ${NC}# Prospector dongle (XIAO nRF52840 + display)"
+    echo ""
+    echo -e "${BLUE}Keymap editing:${NC}"
+    echo -e "${CYAN}  $0 dongle-prospector-studio ${NC}# Prospector dongle with ZMK Studio (zmk.studio)"
     echo ""
     echo -e "${BLUE}Dongle-less mode (direct Bluetooth):${NC}"
     echo -e "${CYAN}  $0 left-ble    ${NC}# Left half (central, connects to host)"
@@ -30,7 +33,8 @@ if [ $# -eq 0 ]; then
     echo -e "${CYAN}  $0 reset       ${NC}# Settings reset (clears BT bonds, flash to BOTH halves)"
     echo ""
     echo -e "${BLUE}Debug:${NC}"
-    echo -e "${CYAN}  $0 dongle-log  ${NC}# Dongle with USB logging"
+    echo -e "${CYAN}  $0 dongle-log  ${NC}# nice!nano dongle with USB logging"
+    echo -e "${CYAN}  $0 dongle-prospector-log ${NC}# Prospector dongle with USB logging + touch events"
     exit 1
 fi
 
@@ -76,7 +80,9 @@ case $TARGET in
         ;;
     *)
         echo -e "${RED}Error: Invalid target '$TARGET'${NC}"
-        echo -e "${YELLOW}Valid targets: left, right, dongle, dongle-prospector, dongle-log, left-ble, right-ble, reset${NC}"
+        echo -e "${YELLOW}Valid targets: left, right, dongle, dongle-prospector,${NC}"
+        echo -e "${YELLOW}               dongle-prospector-studio, dongle-prospector-log,${NC}"
+        echo -e "${YELLOW}               dongle-log, left-ble, right-ble, reset${NC}"
         exit 1
         ;;
 esac
