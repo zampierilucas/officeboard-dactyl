@@ -290,7 +290,39 @@ sync_extra_modules() {
     echo ""
 }
 
+# The shield sources live in this repo but must sit inside the ZMK tree for
+# shield discovery. Every build used to copy them itself, which is fine
+# sequentially but races under PARALLEL=true: each container writes into the
+# same path in the same shared workspace while the others are already compiling
+# from it. Stage once, before any build starts.
+stage_shield_sources() {
+    echo -e "${BLUE}Staging shield sources...${NC}"
+
+    if [ "$USE_LOCAL_ZMK" = "true" ]; then
+        ZMK_MOUNT="-v $LOCAL_ZMK_PATH:/zmk"
+        WORK_DIR="/zmk"
+    else
+        ZMK_MOUNT="-v $ZMK_WORKSPACE:/workspace"
+        WORK_DIR="/workspace/zmk"
+    fi
+
+    docker run --rm \
+        -v "$WORKSPACE_DIR:/project" \
+        $ZMK_MOUNT \
+        -w $WORK_DIR \
+        zmkfirmware/zmk-build-arm:stable \
+        bash -c "
+            set -e
+            mkdir -p app/boards/shields/dactyl_manuform_5x6
+            cp -r /project/boards/shields/dactyl_manuform_5x6/* app/boards/shields/dactyl_manuform_5x6/
+        "
+
+    echo -e "${GREEN}✓ Shield sources staged${NC}"
+    echo ""
+}
+
 sync_extra_modules
+stage_shield_sources
 
 # Function to build from a build.yaml config
 build_from_config() {
@@ -362,10 +394,6 @@ build_from_config() {
         bash -c "
             set -e
 
-            # Copy custom shield to ZMK's boards directory (required for shield discovery)
-            mkdir -p app/boards/shields/dactyl_manuform_5x6
-            cp -r /project/boards/shields/dactyl_manuform_5x6/* app/boards/shields/dactyl_manuform_5x6/
-
             # Check if build directory has stale absolute paths and clean if needed
             if [ -d app/build-${SHIELD_SAFE}${BUILD_SUFFIX}/CMakeCache.txt ] && [ -z \"$PRISTINE_FLAG\" ]; then
                 if grep -q '/.zmk-workspace/' app/build-${SHIELD_SAFE}${BUILD_SUFFIX}/CMakeCache.txt 2>/dev/null; then
@@ -423,10 +451,6 @@ build_shield_logging() {
         zmkfirmware/zmk-build-arm:stable \
         bash -c "
             set -e
-
-            # Copy custom shield to ZMK's boards directory (required for shield discovery)
-            mkdir -p app/boards/shields/dactyl_manuform_5x6
-            cp -r /project/boards/shields/dactyl_manuform_5x6/* app/boards/shields/dactyl_manuform_5x6/
 
             # Build the firmware
             cd app
