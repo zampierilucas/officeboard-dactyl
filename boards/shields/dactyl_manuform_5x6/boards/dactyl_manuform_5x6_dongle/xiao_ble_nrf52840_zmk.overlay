@@ -162,6 +162,19 @@ disp_spi: &spi3 {
    };
 };
 
+/*
+ * The XIAO board definition brings a CDC ACM console port along, so the dongle
+ * enumerated a second serial device that nothing writes to - confusing when
+ * picking a port for ZMK Studio, which has its own.
+ *
+ * Disabled here for every prospector build. The zmk-usb-logging snippet is
+ * unaffected: it defines snippet_zmk_usb_logging_uart and points
+ * zephyr,console at that instead, so the logging build keeps its port.
+ */
+&board_cdc_acm_uart {
+   status = "disabled";
+};
+
 &pwm1 {
   status = "okay";
   pinctrl-0 = <&pwm1_default>;
