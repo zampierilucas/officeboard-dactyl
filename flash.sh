@@ -58,6 +58,10 @@ case $TARGET in
         FIRMWARE="build/dactyl_manuform_5x6_dongle_prospector.uf2"
         TARGET="prospector dongle (XIAO nRF52840 + display)"
         ;;
+    dongle-prospector-studio)
+        FIRMWARE="build/dactyl_manuform_5x6_dongle_prospector_studio.uf2"
+        TARGET="prospector dongle (with ZMK Studio)"
+        ;;
     dongle-prospector-log)
         FIRMWARE="build/dactyl_manuform_5x6_dongle_prospector_logging.uf2"
         TARGET="prospector dongle (with USB logging)"
