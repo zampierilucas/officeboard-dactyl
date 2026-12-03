@@ -122,7 +122,7 @@ detect_bootloader_device() {
     echo -e "${YELLOW}Please put the keyboard into bootloader mode (double-tap reset)${NC}" >&2
     echo -e "${YELLOW}Waiting for bootloader device to appear...${NC}" >&2
 
-    local TIMEOUT=60
+    local TIMEOUT=${FLASH_TIMEOUT:-60}
     local ELAPSED=0
     local DEVICE=""
 
