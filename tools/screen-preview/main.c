@@ -95,6 +95,11 @@ int main(int argc, char **argv) {
         lv_timer_handler();
     }
 
+    for (int i = 0; i < 120; i++) {
+        fake_ms += 1000;
+        lv_timer_handler();
+    }
+
     const char *out = argc > 1 ? argv[1] : "screen.ppm";
     FILE *f = fopen(out, "wb");
     if (!f) { perror("open"); return 1; }

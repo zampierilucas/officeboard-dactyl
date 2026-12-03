@@ -47,7 +47,16 @@ const char *zmk_keymap_layer_name(uint8_t i) {
     return i < ARRAY_SIZE(layer_names) ? layer_names[i] : NULL;
 }
 
-uint8_t zmk_wpm_get_state(void) { return 0; }
+static const uint8_t fake_wpm[] = {
+    0,  0,  0,  12, 34, 48, 55, 61, 58, 66, 72, 69, 74, 81, 77, 70, 64, 58, 40, 22,
+    9,  0,  0,  0,  0,  0,  0,  15, 38, 52, 47, 55, 63, 68, 60, 57, 71, 76, 84, 88,
+    79, 73, 69, 74, 66, 61, 58, 64, 70, 67, 59, 54, 60, 65, 63, 57, 60, 66, 64, 62,
+};
+static unsigned fake_wpm_pos;
+uint8_t zmk_wpm_get_state(void) {
+    unsigned i = fake_wpm_pos++ / 2;
+    return i < ARRAY_SIZE(fake_wpm) ? fake_wpm[i] : 62;
+}
 
 int zmk_widget_modifier_indicator_init(struct zmk_widget_modifier_indicator *w,
                                        lv_obj_t *parent) {
