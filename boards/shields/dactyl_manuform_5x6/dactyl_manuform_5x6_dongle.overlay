@@ -10,13 +10,13 @@
     chosen {
         zmk,kscan = &kscan_composite;
         zmk,physical-layout = &dactyl_5x6_layout;
-        zmk,battery-reporting = &battery_reporting;
+        zmk,battery-proxy = &battery_proxy;
     };
 
     // One child per split part, in order: dongle, then peripherals 0 and 1.
     // The dongle has no battery, so it is hidden and gets no report.
-    battery_reporting: battery_reporting {
-        compatible = "zmk,battery-reporting";
+    battery_proxy: battery_proxy {
+        compatible = "zmk,battery-proxy";
 
         dongle {
             hidden;
